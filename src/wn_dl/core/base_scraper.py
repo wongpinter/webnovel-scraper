@@ -265,6 +265,14 @@ class BaseNovelScraper(ABC):
         """
         logger.debug(f"Making request to {url}")
 
+        # Initialize cloudscraper session if not already done
+        if self.cloudscraper_session is None:
+            self.cloudscraper_session = cloudscraper.create_scraper()
+            self.cloudscraper_session.headers.update({"User-Agent": self.user_agent})
+            self.cloudscraper_session.headers.update(
+                self.config.get("request", {}).get("headers", {})
+            )
+
         # Use cloudscraper for Cloudflare bypass
         response = self.cloudscraper_session.get(url, timeout=self.timeout)
 

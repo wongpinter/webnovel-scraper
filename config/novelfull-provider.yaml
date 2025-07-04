@@ -1,0 +1,105 @@
+# NovelFull Provider Configuration
+# This file contains the configuration for scraping novels from NovelFull (novelfull.com)
+
+provider:
+  name: "NovelFull"
+  base_url: "https://novelfull.com"
+  description: "Web novel provider for novelfull.com"
+
+# CSS selectors for extracting content
+selectors:
+  # Novel metadata selectors
+  title: "h3.title"
+  author: ".info div:contains('Author:') a"
+  description: ".desc-text"
+  cover_image: ".book img"
+  genres: ".info div:contains('Genre:') a"
+  alternative_names: ".info div:contains('Alternative names:')"
+  source: ".info div:contains('Source:')"
+  status: ".info div:contains('Status:') a"
+  rating: "#rateVal"
+  rating_count: ".rate .small strong span:last-child"
+  rating_score: ".rate .small strong span:first-child"
+
+  # Chapter discovery selectors
+  chapter_list: "ul.list-chapter li a"
+  latest_chapter: ".l-chapter .l-chapters li a"
+
+  # Chapter content selectors
+  chapter_title: ".chapter-title"
+  chapter_content: "#chapter-content"
+  prev_chapter: "#prev_chap"
+  next_chapter: "#next_chap"
+
+  # Pagination selectors
+  pagination_container: ".pagination"
+  pagination_links: ".pagination li a"
+  pagination_last: ".pagination .last a"
+  pagination_next: ".pagination .next a"
+
+# Request settings
+request:
+  rate_limit: 1.0 # Seconds between requests (be respectful)
+  max_retries: 3 # Maximum retry attempts
+  timeout: 30 # Request timeout in seconds
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+
+  # Headers to send with requests
+  headers:
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8"
+    "Accept-Language": "en-US,en;q=0.5"
+    "Accept-Encoding": "gzip, deflate"
+    "Connection": "keep-alive"
+    "Upgrade-Insecure-Requests": "1"
+
+# Chapter discovery settings
+chapter_discovery:
+  discovery_method: "pagination" # Use pagination to get all chapters
+  pagination:
+    base_url_pattern: "{novel_url}?page={page}"
+    start_page: 1
+    max_pages: 100 # Safety limit (increased for large novels)
+    max_concurrent: 8 # Maximum concurrent requests for pagination
+    page_param: "page"
+
+# Chapter downloading settings
+chapter_downloading:
+  max_concurrent: 20 # Maximum concurrent chapter downloads
+  chunk_size: 50 # Number of chapters to process in each chunk
+  retry_failed: true # Retry failed chapter downloads
+  max_retries: 3 # Maximum retries for failed chapters
+  delay_between_chunks: 0.5 # Delay in seconds between chunks
+
+# Content processing settings
+content_processing:
+  remove_selectors:
+    - ".ads"
+    - ".advertisement"
+    - ".chapter-nav"
+    - ".btn-group"
+    - ".text-center"
+    - "script"
+    - "style"
+    - ".bg-info"
+    - "#chapter_error"
+
+  transformations:
+    - type: "remove_empty_paragraphs"
+    - type: "normalize_whitespace"
+    - type: "remove_duplicate_content"
+
+# Rate limiting
+rate_limiting:
+  requests_per_minute: 30
+  burst_limit: 5
+
+# Error handling
+error_handling:
+  max_consecutive_failures: 5
+  retry_delay: 2.0
+  skip_on_error: true
+
+# Output formatting
+output:
+  chapter_title_format: "title_only"
+  include_chapter_numbers: true

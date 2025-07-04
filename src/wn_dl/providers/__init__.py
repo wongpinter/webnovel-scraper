@@ -5,6 +5,7 @@ This module manages the registration and discovery of provider-specific scrapers
 """
 
 from .novelbin import NovelBinScraper
+from .novelfull import NovelFullScraper
 from .registry import (
     ProviderRegistry,
     get_scraper_for_url,
@@ -16,6 +17,7 @@ from .registry import (
 
 # Register built-in providers
 register_provider("novelbin", NovelBinScraper, ["novelbin.com"])
+register_provider("novelfull", NovelFullScraper, ["novelfull.com"])
 
 __all__ = [
     "ProviderRegistry",
@@ -25,4 +27,5 @@ __all__ = [
     "list_providers",
     "list_supported_domains",
     "NovelBinScraper",
+    "NovelFullScraper",
 ]
