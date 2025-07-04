@@ -212,6 +212,9 @@ output:
     chapter_level: 2 # Chapter break level for Pandoc
     include_toc: true # Include table of contents
     toc_depth: 2 # TOC depth
+    # Chapter title formatting options
+    chapter_title_format: "title_only" # Options: title_only, number_title, chapter_number_title, number_only
+    chapter_number_format: "arabic" # Options: arabic, roman, roman_upper
 
 # Validation rules
 validation:

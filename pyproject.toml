@@ -211,3 +211,8 @@ exclude = [
     ".mypy_cache",
     ".pytest_cache",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.5",
+]

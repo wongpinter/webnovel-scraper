@@ -37,8 +37,17 @@ class MarkdownGenerator:
         self.include_toc = self.epub_config.get("include_toc", True)
         self.add_page_breaks = config.get("output", {}).get("add_page_breaks", True)
 
+        # Chapter title formatting options
+        self.chapter_title_format = self.epub_config.get(
+            "chapter_title_format", "title_only"
+        )
+        self.chapter_number_format = self.epub_config.get(
+            "chapter_number_format", "arabic"
+        )
+
         logger.debug(
-            f"MarkdownGenerator initialized with chapter_level: {self.chapter_level}"
+            f"MarkdownGenerator initialized with chapter_level: {self.chapter_level}, "
+            f"title_format: {self.chapter_title_format}"
         )
 
     def generate_markdown(
@@ -376,7 +385,8 @@ class MarkdownGenerator:
         if metadata.description:
             parts.append("## Description")
             parts.append("")
-            parts.append(metadata.description)
+            formatted_description = self._format_description(metadata.description)
+            parts.append(formatted_description)
             parts.append("")
 
         # Tags
@@ -422,11 +432,13 @@ class MarkdownGenerator:
 
         for i, chapter in enumerate(chapters):
             chapter_num = chapter.chapter_number or (i + 1)
-            # Create anchor link
-            anchor = self._create_anchor(chapter.title)
-            parts.append(
-                f"{i + 1}. [Chapter {chapter_num}: {chapter.title}](#{anchor})"
-            )
+            # Create anchor link using cleaned title
+            cleaned_title = self._clean_chapter_title(chapter.title, chapter_num)
+            anchor = self._create_anchor(cleaned_title)
+
+            # For TOC, always use "Chapter X - Title" format for clarity
+            toc_title = f"Chapter {chapter_num} - {cleaned_title}"
+            parts.append(f"{i + 1}. [{toc_title}](#{anchor})")
 
         parts.append("")
 
@@ -451,15 +463,21 @@ class MarkdownGenerator:
         """
         parts = []
 
+        # Add chapter div using Pandoc fenced div syntax for CSS styling
+        parts.append("::: {.chapter}")
+        parts.append("")
+
         # Chapter heading
         chapter_num = chapter.chapter_number or sequence_number
         heading_level = "#" * self.chapter_level
 
-        # Create heading with anchor
-        anchor = self._create_anchor(chapter.title)
-        parts.append(
-            f"{heading_level} Chapter {chapter_num}: {chapter.title} {{#{anchor}}}"
-        )
+        # Format chapter title based on configuration
+        chapter_title = self._format_chapter_title(chapter.title, chapter_num)
+
+        # Create heading with anchor using cleaned title for consistency
+        cleaned_title = self._clean_chapter_title(chapter.title, chapter_num)
+        anchor = self._create_anchor(cleaned_title)
+        parts.append(f"{heading_level} {chapter_title} {{#{anchor}}}")
         parts.append("")
 
         # Chapter content
@@ -467,11 +485,164 @@ class MarkdownGenerator:
         parts.append(content)
         parts.append("")
 
+        # Close chapter div
+        parts.append(":::")
+        parts.append("")
+
         # Page break (except for last chapter)
         if self.add_page_breaks:
             parts.append("\\newpage")
 
         return "\n".join(parts)
+
+    def _format_chapter_title(self, title: str, chapter_num: int) -> str:
+        """
+        Format chapter title based on configuration.
+
+        Args:
+            title: Chapter title
+            chapter_num: Chapter number
+
+        Returns:
+            Formatted chapter title
+        """
+        if self.chapter_title_format == "title_only":
+            return self._clean_chapter_title(title, chapter_num)
+        elif self.chapter_title_format == "number_title":
+            clean_title = self._clean_chapter_title(title, chapter_num)
+            return f"{chapter_num}. {clean_title}"
+        elif self.chapter_title_format == "chapter_number_title":
+            clean_title = self._clean_chapter_title(title, chapter_num)
+            return f"Chapter {chapter_num}: {clean_title}"
+        elif self.chapter_title_format == "number_only":
+            return str(chapter_num)
+        else:
+            # Default to title only
+            return self._clean_chapter_title(title, chapter_num)
+
+    def _clean_chapter_title(self, title: str, chapter_num: int) -> str:
+        """
+        Clean chapter title by removing redundant numbering and extracting the actual title.
+
+        Handles cases like:
+        - "Chapter 2 - 1 - A Portrait Of My Future" -> "A Portrait Of My Future"
+        - "Chapter 1: Prolog - Hero's System" -> "Prolog - Hero's System"
+        - "Chapter 5 - 4 - At Least I've Given Him a Chance" -> "At Least I've Given Him a Chance"
+        - "Chapter 10 - 9 -Does She Have Yandere Traits?" -> "Does She Have Yandere Traits?"
+
+        Args:
+            title: Original chapter title
+            chapter_num: Chapter sequence number
+
+        Returns:
+            Cleaned title or chapter number if no meaningful title found
+        """
+        if not title:
+            return str(chapter_num)
+
+        # Remove leading/trailing whitespace
+        cleaned = title.strip()
+
+        # Pattern 1: "Chapter X - Y - Title" (NovelBin common pattern)
+        import re
+
+        # Match "Chapter X - Y - Title" pattern
+        pattern1 = r"^Chapter\s+\d+\s*-\s*\d+\s*-\s*(.+)$"
+        match1 = re.match(pattern1, cleaned, re.IGNORECASE)
+        if match1:
+            extracted_title = match1.group(1).strip()
+            if extracted_title and len(extracted_title) > 1:
+                return extracted_title
+
+        # Pattern 2: "Chapter X: Title" pattern
+        pattern2 = r"^Chapter\s+\d+\s*:\s*(.+)$"
+        match2 = re.match(pattern2, cleaned, re.IGNORECASE)
+        if match2:
+            extracted_title = match2.group(1).strip()
+            if extracted_title and len(extracted_title) > 1:
+                return extracted_title
+
+        # Pattern 3: "Chapter X - Title" pattern
+        pattern3 = r"^Chapter\s+\d+\s*-\s*(.+)$"
+        match3 = re.match(pattern3, cleaned, re.IGNORECASE)
+        if match3:
+            extracted_title = match3.group(1).strip()
+            if extracted_title and len(extracted_title) > 1:
+                return extracted_title
+
+        # Pattern 4: Just "Chapter X" with no title
+        pattern4 = r"^Chapter\s+\d+\s*$"
+        if re.match(pattern4, cleaned, re.IGNORECASE):
+            return str(chapter_num)
+
+        # Pattern 5: "X - Title" (number dash title)
+        pattern5 = r"^\d+\s*-\s*(.+)$"
+        match5 = re.match(pattern5, cleaned)
+        if match5:
+            extracted_title = match5.group(1).strip()
+            if extracted_title and len(extracted_title) > 1:
+                return extracted_title
+
+        # If no patterns match but we have a title, return it as-is
+        if len(cleaned) > 1:
+            return cleaned
+
+        # Fallback to chapter number
+        return str(chapter_num)
+
+    def _format_description(self, description: str) -> str:
+        """
+        Format novel description with proper paragraph breaks.
+
+        Args:
+            description: Raw description text
+
+        Returns:
+            Formatted description with proper paragraphs
+        """
+        if not description:
+            return ""
+
+        # Split by common paragraph separators
+        # Handle various line break patterns
+        paragraphs = []
+
+        # First, normalize line breaks
+        normalized = description.replace("\r\n", "\n").replace("\r", "\n")
+
+        # Split by double line breaks (common paragraph separator)
+        potential_paragraphs = normalized.split("\n\n")
+
+        for para in potential_paragraphs:
+            # Clean up the paragraph
+            para = para.strip()
+            if not para:
+                continue
+
+            # If paragraph contains single line breaks, they might be sentence breaks
+            # Replace single line breaks with spaces, but preserve intentional breaks
+            lines = para.split("\n")
+            if len(lines) > 1:
+                # Check if lines look like separate sentences/paragraphs
+                cleaned_lines = []
+                for line in lines:
+                    line = line.strip()
+                    if line:
+                        cleaned_lines.append(line)
+
+                # If we have multiple substantial lines, treat as separate paragraphs
+                if len(cleaned_lines) > 1 and all(
+                    len(line) > 20 for line in cleaned_lines
+                ):
+                    paragraphs.extend(cleaned_lines)
+                else:
+                    # Join with spaces for a single paragraph
+                    paragraphs.append(" ".join(cleaned_lines))
+            else:
+                paragraphs.append(para)
+
+        # Join paragraphs with double line breaks for proper markdown formatting
+        return "\n\n".join(paragraphs)
 
     def _format_chapter_content(self, content: str) -> str:
         """
@@ -487,7 +658,6 @@ class MarkdownGenerator:
         paragraphs = content.split("\n\n")
 
         formatted_paragraphs = []
-        first_paragraph = True
 
         for paragraph in paragraphs:
             # Clean up paragraph
@@ -500,18 +670,10 @@ class MarkdownGenerator:
 
             # Handle scene breaks
             if self._is_scene_break(paragraph):
-                formatted_paragraphs.append('<hr class="scene-break"/>')
-                first_paragraph = True  # Next paragraph should be first-paragraph
+                formatted_paragraphs.append("---")
                 continue
 
-            # Add first-paragraph class for proper indentation
-            if first_paragraph:
-                paragraph = f'<p class="first-paragraph">{paragraph}</p>'
-                first_paragraph = False
-            else:
-                # Regular paragraph - let CSS handle indentation
-                paragraph = f"<p>{paragraph}</p>"
-
+            # Use pure markdown paragraphs - Pandoc will handle CSS styling
             formatted_paragraphs.append(paragraph)
 
         return "\n\n".join(formatted_paragraphs)

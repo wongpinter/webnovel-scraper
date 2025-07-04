@@ -337,7 +337,14 @@ blockquote {
 
 /* Chapter breaks */
 .chapter {
+    /* Ensure chapters always start on a new page with maximum compatibility */
     page-break-before: always;
+    -webkit-column-break-before: always;
+    break-before: page;
+    /* Prevent chapters from being split across pages */
+    page-break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    break-inside: avoid;
 }
 
 /* Scene breaks and dividers */
