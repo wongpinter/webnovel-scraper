@@ -1,0 +1,541 @@
+@charset "utf-8";
+
+/*
+================================================================================
+EPUB ENHANCED CSS FOR WEB NOVEL DOWNLOADS
+- Based on modern EPUB3 standards and accessibility best practices
+- Uses Atkinson Hyperlegible font for optimal readability
+- Includes FiraCode Nerd Font for monospace content
+- Optimized for cross-platform e-reader compatibility
+================================================================================
+*/
+
+/*
+================================================================================
+1. EPUB MINIMAL CSS RESET
+   - Based on modern reset principles
+   - Neutralizes default e-reader styles for a consistent baseline
+   - Disables hyphenation globally; it will be enabled selectively later
+================================================================================
+*/
+html,
+body,
+div,
+span,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+blockquote,
+pre,
+a,
+em,
+strong,
+i,
+b,
+cite,
+code,
+sub,
+sup,
+dl,
+dt,
+dd,
+ol,
+ul,
+li,
+figure,
+figcaption,
+footer,
+header,
+nav,
+section,
+article,
+aside,
+hr {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 100%;
+    font: inherit;
+    vertical-align: baseline;
+    /* Reset vendor-specific hyphenation by default */
+    -webkit-hyphens: none;
+    -moz-hyphens: none;
+    -ms-hyphens: none;
+    -epub-hyphens: none;
+    hyphens: none;
+}
+
+/* Ensure HTML5 elements are treated as block-level for older readers */
+article,
+aside,
+details,
+figcaption,
+figure,
+footer,
+header,
+hgroup,
+menu,
+nav,
+section {
+    display: block;
+}
+
+body {
+    /* Set a comfortable, accessible line-height. 1.4 to 1.6 is a good range.
+       Using a unitless value is crucial for scalability */
+    line-height: 1.5;
+}
+
+ol,
+ul {
+    list-style: none;
+}
+
+blockquote,
+q {
+    quotes: none;
+}
+
+blockquote:before,
+blockquote:after,
+q:before,
+q:after {
+    content: '';
+    content: none;
+}
+
+table {
+    border-collapse: collapse;
+    border-spacing: 0;
+}
+
+
+/*
+================================================================================
+2. FONT EMBEDDING (@font-face)
+   - Embeds Atkinson Hyperlegible for main text (excellent readability)
+   - Embeds FiraCode Nerd Font for monospace content (programming ligatures)
+   - Ensure you have the legal right to embed the font (both are open source)
+================================================================================
+*/
+@font-face {
+    font-family: "Atkinson Hyperlegible";
+    font-weight: normal;
+    font-style: normal;
+    src: url('fonts/AtkinsonHyperlegible-Regular.ttf');
+}
+
+@font-face {
+    font-family: "Atkinson Hyperlegible";
+    font-weight: normal;
+    font-style: italic;
+    src: url('fonts/AtkinsonHyperlegible-Italic.ttf');
+}
+
+@font-face {
+    font-family: "Atkinson Hyperlegible";
+    font-weight: bold;
+    font-style: normal;
+    src: url('fonts/AtkinsonHyperlegible-Bold.ttf');
+}
+
+@font-face {
+    font-family: "Atkinson Hyperlegible";
+    font-weight: bold;
+    font-style: italic;
+    src: url('fonts/AtkinsonHyperlegible-BoldItalic.ttf');
+}
+
+@font-face {
+    font-family: "FiraCode Nerd Font Mono";
+    font-weight: normal;
+    font-style: normal;
+    src: url('fonts/FiraCodeNerdFontMono-Regular.ttf');
+}
+
+@font-face {
+    font-family: "FiraCode Nerd Font Mono";
+    font-weight: bold;
+    font-style: normal;
+    src: url('fonts/FiraCodeNerdFontMono-Bold.ttf');
+}
+
+
+/*
+================================================================================
+3. CORE TYPOGRAPHY & LAYOUT
+   - Defines the fundamental look and feel of the book
+   - Uses relative units (em) to respect user font size settings
+================================================================================
+*/
+
+body {
+    /* Apply the embedded font with a generic fallback */
+    font-family: "Atkinson Hyperlegible", serif;
+    /* Let the user's device set the base font size. 100% is equivalent to 1em */
+    font-size: 100%;
+    /* Add small margins to the body to prevent text from touching the screen edges.
+       Using percentages is better than em for horizontal margins */
+    margin-left: 2%;
+    margin-right: 2%;
+    /* Do NOT set a 'color' property here. This allows e-reader night modes to work correctly */
+}
+
+/* This rule helps fix a line-height bug on Kobo e-readers */
+body * {
+    line-height: inherit;
+}
+
+p {
+    /* Standard fiction formatting uses a first-line indent, not space between paragraphs.
+       1.5em is a common and comfortable indent size */
+    text-indent: 1.5em;
+    /* Remove top and bottom margins for a clean, continuous text block */
+    margin-top: 0;
+    margin-bottom: 0;
+    /* Left-align is often more readable than justified text */
+    text-align: left;
+    /* Enable hyphenation for body paragraphs for a more even text block.
+       Include all vendor prefixes for maximum compatibility */
+    -webkit-hyphens: auto;
+    -moz-hyphens: auto;
+    -ms-hyphens: auto;
+    -epub-hyphens: auto;
+    hyphens: auto;
+}
+
+/* This is the magic for professional paragraph styling. It removes the indent
+   from the first paragraph immediately following a heading or a scene break */
+h1+p,
+h2+p,
+hr+p,
+.first-paragraph {
+    text-indent: 0;
+}
+
+
+/*
+================================================================================
+4. HEADINGS & BREAKS
+   - Styles for chapter titles and other divisions
+   - Includes rules to prevent awkward page breaks
+================================================================================
+*/
+
+h1,
+h2,
+h3 {
+    text-align: center;
+    font-weight: bold;
+    /* Ensure headings do not break from the content that follows them.
+       This group of properties provides the best compatibility across modern
+       e-readers that use different layout engines (e.g., multi-column) */
+    page-break-after: avoid;
+    -webkit-column-break-after: avoid;
+    break-after: avoid;
+    page-break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    break-inside: avoid;
+    /* Headings should not be hyphenated */
+    hyphens: none;
+}
+
+h1 {
+    font-size: 1.6em;
+    margin-top: 2em;
+    margin-bottom: 1.5em;
+    /* A slightly tighter line-height for multi-line headings looks better.
+       Must be >= 1.2 for Kindle compatibility */
+    line-height: 1.3;
+}
+
+h2 {
+    font-size: 1.3em;
+    margin-top: 1.5em;
+    margin-bottom: 1em;
+    line-height: 1.3;
+}
+
+h3 {
+    font-size: 1.1em;
+    margin-top: 1.2em;
+    margin-bottom: 0.8em;
+    line-height: 1.3;
+}
+
+/* Style for semantic scene breaks (<hr>). This creates a simple, centered
+   ornament. An SVG background image could also be used for a more graphical
+   break */
+hr.scene-break {
+    border: 0;
+    border-top: 1px solid #888;
+    width: 20%;
+    margin: 2em auto;
+}
+
+
+/*
+================================================================================
+5. TEXT FORMATTING & EMPHASIS
+   - Styles for emphasis, strong text, and inline formatting
+================================================================================
+*/
+
+/* Emphasis */
+em,
+i {
+    font-style: italic;
+}
+
+strong,
+b {
+    font-weight: bold;
+}
+
+/* Links */
+a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+a:hover {
+    text-decoration: none;
+}
+
+/* Code and monospace content */
+pre,
+code,
+.monospace {
+    font-family: "FiraCode Nerd Font Mono", "Courier New", monospace;
+    font-feature-settings: "liga" 1, "calt" 1;
+    /* Enable ligatures */
+}
+
+code {
+    font-size: 0.9em;
+}
+
+pre {
+    margin: 1em 0;
+    padding: 1em;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+}
+
+/* Blockquotes */
+blockquote {
+    margin: 1.5em 0;
+    padding-left: 1.5em;
+    border-left: 3px solid #ccc;
+    font-style: italic;
+}
+
+/* Chapter breaks */
+.chapter {
+    page-break-before: always;
+}
+
+/* Scene breaks and dividers */
+hr {
+    border: 0;
+    border-top: 1px solid #ccc;
+    margin: 2em 0;
+    text-align: center;
+}
+
+hr:not(.scene-break) {
+    width: 50%;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+
+/*
+================================================================================
+6. NAVIGATION & TABLE OF CONTENTS
+   - Styles for EPUB navigation and table of contents
+================================================================================
+*/
+
+/* Table of Contents */
+nav#TOC,
+.toc {
+    margin: 2em 0;
+    padding: 1em;
+}
+
+nav#TOC ul,
+.toc ul {
+    list-style-type: none;
+    padding-left: 0;
+    margin: 0;
+}
+
+nav#TOC li,
+.toc li {
+    margin: 0.5em 0;
+    padding-left: 1em;
+}
+
+nav#TOC a,
+.toc a {
+    text-decoration: none;
+    font-weight: normal;
+}
+
+nav#TOC a:hover,
+.toc a:hover {
+    text-decoration: underline;
+    border: 1px solid #ddd;
+}
+
+/* Lists */
+ul,
+ol {
+    margin: 1em 0;
+    padding-left: 2em;
+    list-style-position: outside;
+}
+
+ul {
+    list-style-type: disc;
+}
+
+ol {
+    list-style-type: decimal;
+}
+
+li {
+    margin: 0.5em 0;
+}
+
+/* Page breaks */
+.page-break {
+    page-break-after: always;
+}
+
+/* Title page styling */
+.title-page {
+    text-align: center;
+    page-break-after: always;
+}
+
+.title-page h1 {
+    font-size: 2.5em;
+    margin-top: 2em;
+    margin-bottom: 1em;
+    line-height: 1.2;
+}
+
+.title-page .author {
+    font-size: 1.3em;
+    font-style: italic;
+    margin-bottom: 2em;
+}
+
+.title-page .description {
+    text-align: left;
+    margin: 2em auto;
+    max-width: 80%;
+    font-size: 1em;
+    line-height: 1.6;
+}
+
+
+/*
+================================================================================
+7. PLATFORM-SPECIFIC OVERRIDES
+   - Contains targeted fixes for specific e-reader ecosystems
+   - This is a key part of "defensive design"
+================================================================================
+*/
+
+/* Kindle (KF8) does not support the adjacent sibling selector (+).
+   Therefore, we must rely on the .first-paragraph class we added in the HTML
+   to remove the first-line indent. We place this inside a Kindle-specific
+   media query. Do not leave these queries empty. */
+@media amzn-kf8 {
+
+    h1+p,
+    h2+p,
+    hr+p {
+        /* This rule won't work on Kindle, but we leave it for other readers. */
+    }
+
+    .first-paragraph {
+        /* This class-based rule ensures the indent is removed on Kindle. */
+        text-indent: 0;
+    }
+}
+
+/* Responsive design for different screen sizes */
+@media screen and (max-width: 600px) {
+    body {
+        margin-left: 1%;
+        margin-right: 1%;
+    }
+
+    h1 {
+        font-size: 1.4em;
+        margin-top: 1.5em;
+        margin-bottom: 1em;
+    }
+
+    h2 {
+        font-size: 1.2em;
+        margin-top: 1.2em;
+        margin-bottom: 0.8em;
+    }
+
+    h3 {
+        font-size: 1.1em;
+        margin-top: 1em;
+        margin-bottom: 0.6em;
+    }
+
+    p {
+        text-indent: 1em;
+    }
+
+    .title-page h1 {
+        font-size: 2em;
+    }
+
+    .title-page .author {
+        font-size: 1.1em;
+    }
+}
+
+/* Print styles */
+@media print {
+    body {
+        font-size: 12pt;
+        line-height: 1.4;
+        margin: 0;
+    }
+
+    h1,
+    h2,
+    h3 {
+        page-break-after: avoid;
+        page-break-inside: avoid;
+    }
+
+    p {
+        orphans: 3;
+        widows: 3;
+    }
+
+    .chapter {
+        page-break-before: always;
+    }
+
+    .title-page {
+        page-break-after: always;
+    }
+}
