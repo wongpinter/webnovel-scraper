@@ -121,11 +121,12 @@ class BaseNovelScraper(ABC):
         error_handling = self.config.get("error_handling", {})
         request_config = self.config.get("request", {})
 
-        # Configure retry behavior
+        # Configure retry behavior with provider-specific delays
+        retry_delays = error_handling.get("retry_delays", [1, 2, 4, 8])
         retry_config = RetryConfig(
             max_retries=request_config.get("max_retries", 3),
-            base_delay=1.0,
-            max_delay=30.0,
+            base_delay=retry_delays[0] if retry_delays else 1.0,
+            max_delay=retry_delays[-1] if retry_delays else 30.0,
             backoff_factor=2.0,
             jitter=True,
             retry_on_status_codes=error_handling.get(
@@ -133,16 +134,21 @@ class BaseNovelScraper(ABC):
             ),
         )
 
-        # Configure circuit breaker
+        # Configure circuit breaker with provider-specific settings
+        circuit_breaker_config = error_handling.get("circuit_breaker", {})
         circuit_config = CircuitBreakerConfig(
-            failure_threshold=5, recovery_timeout=60.0
+            failure_threshold=circuit_breaker_config.get("failure_threshold", 5),
+            recovery_timeout=circuit_breaker_config.get("recovery_timeout", 60.0),
         )
 
-        # Configure adaptive rate limiting
+        # Configure adaptive rate limiting with provider-specific settings
+        rate_limiting_config = error_handling.get("rate_limiting", {})
         rate_limit_config = RateLimitConfig(
-            requests_per_second=1.0 / request_config.get("rate_limit", 0.5),
-            burst_size=3,
-            adaptive=True,
+            requests_per_second=rate_limiting_config.get(
+                "requests_per_second", 1.0 / request_config.get("rate_limit", 0.5)
+            ),
+            burst_size=rate_limiting_config.get("burst_size", 3),
+            adaptive=rate_limiting_config.get("adaptive", True),
         )
 
         return RetryHandler(retry_config, circuit_config, rate_limit_config)

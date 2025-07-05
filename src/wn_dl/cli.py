@@ -6,11 +6,13 @@ This module provides the main CLI entry point and argument parsing.
 
 import asyncio
 import logging
+import re
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 import click
+import yaml
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.panel import Panel
@@ -27,11 +29,13 @@ from rich.text import Text
 
 from wn_dl import __version__
 from wn_dl.config import get_config
+from wn_dl.core.epub_generator import EPUBGenerator
 from wn_dl.core.models import ScrapingProgress
 from wn_dl.core.processor import NovelProcessor
 from wn_dl.providers import list_providers, list_supported_domains
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 
 def setup_rich_logging(
@@ -76,16 +80,9 @@ def setup_rich_logging(
 @click.group()
 @click.version_option(version=__version__, prog_name="wn-dl")
 @click.option(
-    "--verbose",
-    "-v",
+    "--with-info",
     is_flag=True,
-    help="Enable verbose output",
-)
-@click.option(
-    "--quiet",
-    "-q",
-    is_flag=True,
-    help="Suppress output except errors",
+    help="Show detailed logging information (default is silent mode)",
 )
 @click.option(
     "--config",
@@ -94,7 +91,7 @@ def setup_rich_logging(
     default=None,
 )
 @click.pass_context
-def cli(ctx, verbose: bool, quiet: bool, config: Optional[str]):
+def cli(ctx, with_info: bool, config: Optional[str]):
     """
     Web Novel Scraper - Download and convert web novels to EPUB format.
 
@@ -105,15 +102,16 @@ def cli(ctx, verbose: bool, quiet: bool, config: Optional[str]):
     ctx.ensure_object(dict)
 
     # Set up logging with Rich integration
-    if quiet and verbose:
-        console.print("[red]Error: Cannot use both --quiet and --verbose flags[/red]")
-        sys.exit(1)
+    # Default is silent mode (quiet=True), unless --with-info is specified
+    verbose = with_info
+    quiet = not with_info
 
     setup_rich_logging(console, verbose, quiet)
 
     # Store configuration in context
     ctx.obj["verbose"] = verbose
     ctx.obj["quiet"] = quiet
+    ctx.obj["with_info"] = with_info
     ctx.obj["config"] = config
 
 
@@ -211,6 +209,9 @@ async def _scrape_async(
         if no_cover:
             config.setdefault("images", {})["download_covers"] = False
 
+        # For scrape command, automatically use EbookLib for EPUB generation
+        config.setdefault("epub", {})["use_ebooklib"] = True
+
         # Determine output formats
         if output_format == "both":
             formats = ["markdown", "epub"]
@@ -283,11 +284,13 @@ async def _scrape_async(
 
         # Process the novel with proper cleanup
         try:
-            result = await processor.process_novel(
+            result = await processor.process_novel_enhanced(
                 novel_url=url,
                 output_dir=output,
                 formats=formats,
                 progress_callback=progress_callback,
+                save_individual_chapters=False,  # Disable individual chapters to prevent duplication
+                resume_existing=False,  # Disable resume to ensure clean scraping
             )
         finally:
             # Ensure progress display is properly stopped
@@ -349,6 +352,368 @@ async def _scrape_async(
         if verbose:
             console.print_exception()
         sys.exit(1)
+
+
+@cli.command("generate-epub")
+@click.option(
+    "--input",
+    "-i",
+    "input_file",
+    help="Input markdown file path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--output",
+    "-o",
+    "output_dir",
+    help="Output directory for EPUB file",
+    default="./",
+    show_default=True,
+    type=click.Path(path_type=Path),
+)
+@click.option(
+    "--title",
+    "-t",
+    help="Novel title (overrides YAML metadata if provided)",
+    default=None,
+)
+@click.option(
+    "--author",
+    "-a",
+    help="Author name (overrides YAML metadata if provided)",
+    default=None,
+)
+@click.option(
+    "--description",
+    "-d",
+    help="Novel description (overrides YAML metadata if provided)",
+    default=None,
+)
+@click.option(
+    "--cover",
+    "-c",
+    help="Cover image path",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--css",
+    help="Custom CSS file path",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--no-toc",
+    is_flag=True,
+    help="Disable table of contents generation",
+)
+@click.option(
+    "--check-duplicates",
+    is_flag=True,
+    help="Check for and report duplicate content in markdown file",
+)
+@click.option(
+    "--use-ebooklib",
+    is_flag=True,
+    help="Force use of EbookLib instead of Pandoc for EPUB generation",
+)
+@click.option(
+    "--no-fallback",
+    is_flag=True,
+    help="Disable automatic fallback to EbookLib when Pandoc fails",
+)
+@click.option(
+    "--silent",
+    is_flag=True,
+    help="Silent mode - show only progress bar and success message",
+)
+@click.pass_context
+def generate_epub(
+    ctx,
+    input_file: Path,
+    output_dir: Path,
+    title: Optional[str],
+    author: Optional[str],
+    description: Optional[str],
+    cover: Optional[Path],
+    css: Optional[Path],
+    no_toc: bool,
+    check_duplicates: bool,
+    use_ebooklib: bool,
+    no_fallback: bool,
+    silent: bool,
+) -> None:
+    """Generate EPUB from existing markdown file."""
+    verbose = ctx.obj.get("verbose", False)
+    quiet = ctx.obj.get("quiet", False)
+    config_file = ctx.obj.get("config")
+
+    try:
+        # Load configuration
+        config = get_config(config_file)
+
+        # Override EPUB config with CLI options
+        epub_config = config.setdefault("epub", {})
+        if no_toc:
+            epub_config["include_toc"] = False
+        # Note: if no_toc is False, we keep the config file value
+        if use_ebooklib:
+            epub_config["use_ebooklib"] = True
+        if no_fallback:
+            epub_config["ebooklib_fallback"] = False
+
+        # Create EPUB generator
+        epub_generator = EPUBGenerator(config, silent=silent)
+
+        # Check if we can proceed with EPUB generation
+        if (
+            not epub_generator.pandoc_available
+            and not epub_config.get("use_ebooklib", False)
+            and not epub_config.get("ebooklib_fallback", True)
+        ):
+            console.print(
+                "[red]Error: Pandoc is not available and EbookLib fallback is disabled.[/red]"
+            )
+            console.print(
+                "[yellow]Install Pandoc: https://pandoc.org/installing.html[/yellow]"
+            )
+            console.print(
+                "[yellow]Or use --use-ebooklib to force EbookLib usage[/yellow]"
+            )
+            sys.exit(1)
+
+        # Check for duplicate content if requested
+        if check_duplicates:
+            duplicate_info = _check_for_duplicates(input_file)
+            if duplicate_info["has_duplicates"]:
+                console.print("[red]⚠️  DUPLICATE CONTENT DETECTED![/red]")
+                console.print(
+                    f"[yellow]File size: {duplicate_info['file_size_mb']:.1f}MB[/yellow]"
+                )
+                console.print(
+                    f"[yellow]YAML sections: {duplicate_info['yaml_sections']} (should be 2)[/yellow]"
+                )
+                console.print(
+                    f"[yellow]Title occurrences: {duplicate_info['title_count']}[/yellow]"
+                )
+                console.print("")
+                console.print(
+                    "[red]This file appears to contain duplicate content from multiple scraping sessions.[/red]"
+                )
+                console.print("[yellow]RECOMMENDED SOLUTION:[/yellow]")
+                console.print("1. Delete the existing novel directory")
+                console.print("2. Re-scrape the novel with a clean start")
+                console.print("3. Or manually clean the markdown file")
+                console.print("")
+                if not click.confirm("Continue with EPUB generation anyway?"):
+                    sys.exit(1)
+
+        # Extract YAML metadata from markdown file
+        yaml_metadata = _extract_yaml_metadata(input_file)
+
+        # Determine final metadata (CLI options override YAML)
+        final_title = (
+            title
+            or yaml_metadata.get("title")
+            or _extract_title_from_markdown(input_file)
+        )
+        if not final_title:
+            final_title = input_file.stem.replace("_", " ").replace("-", " ").title()
+
+        final_author = author or yaml_metadata.get("author")
+        final_description = description or yaml_metadata.get("description")
+        final_cover = (
+            cover or yaml_metadata.get("cover-image") or yaml_metadata.get("cover_path")
+        )
+
+        # Prepare metadata for EPUB generation
+        metadata = {"title": final_title}
+        if final_author:
+            metadata["author"] = final_author
+        if final_description:
+            metadata["description"] = final_description
+        if final_cover:
+            # Handle both absolute and relative cover paths
+            cover_path = Path(final_cover)
+            if not cover_path.is_absolute():
+                # Resolve relative to markdown file directory
+                cover_path = input_file.parent / cover_path
+            if cover_path.exists():
+                metadata["cover_path"] = str(cover_path)
+            else:
+                if not quiet:
+                    console.print(
+                        f"[yellow]Warning: Cover image not found: {cover_path}[/yellow]"
+                    )
+
+        # Add any additional YAML metadata
+        for key, value in yaml_metadata.items():
+            if (
+                key
+                not in ["title", "author", "description", "cover-image", "cover_path"]
+                and value
+            ):
+                metadata[key] = value
+
+        # Create output directory
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        if not quiet and not silent:
+            console.print(f"[blue]Generating EPUB from:[/blue] {input_file}")
+            console.print(f"[blue]Title:[/blue] {final_title}")
+            if final_author:
+                console.print(f"[blue]Author:[/blue] {final_author}")
+            if final_description:
+                console.print(
+                    f"[blue]Description:[/blue] {final_description[:100]}{'...' if len(final_description) > 100 else ''}"
+                )
+            console.print(f"[blue]Output directory:[/blue] {output_dir}")
+            if css:
+                console.print(f"[blue]Using CSS:[/blue] {css}")
+            elif yaml_metadata.get("epub-css"):
+                console.print(
+                    f"[blue]Using CSS from YAML:[/blue] {yaml_metadata.get('epub-css')}"
+                )
+            if metadata.get("cover_path"):
+                console.print(f"[blue]Cover image:[/blue] {metadata.get('cover_path')}")
+
+        # Generate EPUB
+        result = epub_generator.generate_epub(
+            str(input_file),
+            output_dir,
+            final_title,
+            css_file=str(css) if css else None,
+            metadata=metadata,
+        )
+
+        if result:
+            epub_path = output_dir / result
+            if not quiet and not silent:
+                console.print(
+                    f"[green]✅ EPUB generated successfully:[/green] {epub_path}"
+                )
+                console.print(
+                    f"[green]File size:[/green] {epub_path.stat().st_size:,} bytes"
+                )
+        else:
+            if not silent:
+                console.print("[red]❌ Failed to generate EPUB[/red]")
+            sys.exit(1)
+
+    except Exception as e:
+        console.print(f"[red]Error generating EPUB: {e}[/red]")
+        if verbose:
+            console.print_exception()
+        sys.exit(1)
+
+
+def _extract_title_from_markdown(markdown_file: Path) -> Optional[str]:
+    """Extract title from markdown file (first H1 heading)."""
+    try:
+        with open(markdown_file, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        # Skip YAML frontmatter if present
+        if content.startswith("---"):
+            parts = content.split("---", 2)
+            if len(parts) >= 3:
+                content = parts[2]
+
+        # Find first H1 heading
+        for line in content.split("\n"):
+            line = line.strip()
+            if line.startswith("# "):
+                return line[2:].strip()
+            # Stop after first few lines to avoid reading entire file
+            if len(line) > 0 and not line.startswith("#"):
+                break
+    except Exception:
+        pass
+    return None
+
+
+def _extract_yaml_metadata(markdown_file: Path) -> Dict[str, Any]:
+    """Extract YAML frontmatter metadata from markdown file."""
+    try:
+        with open(markdown_file, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        # Check if file starts with YAML frontmatter
+        if not content.startswith("---"):
+            return {}
+
+        # Split content to extract YAML
+        parts = content.split("---", 2)
+        if len(parts) < 3:
+            return {}
+
+        yaml_content = parts[1].strip()
+        if not yaml_content:
+            return {}
+
+        # Parse YAML
+        metadata = yaml.safe_load(yaml_content)
+        return metadata if isinstance(metadata, dict) else {}
+
+    except Exception as e:
+        # Log error but don't fail the entire operation
+        logger.debug(f"Failed to extract YAML metadata from {markdown_file}: {e}")
+        return {}
+
+
+def _check_for_duplicates(markdown_file: Path) -> Dict[str, Any]:
+    """
+    Check for duplicate content in markdown file.
+
+    Args:
+        markdown_file: Path to markdown file to check
+
+    Returns:
+        Dictionary with duplicate detection results
+    """
+    try:
+        file_size_mb = markdown_file.stat().st_size / (1024 * 1024)
+
+        with open(markdown_file, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        # Count YAML delimiters (should be exactly 2: opening and closing)
+        yaml_sections = content.count("---")
+
+        # Extract title from YAML to count occurrences
+        title = None
+        yaml_metadata = _extract_yaml_metadata(markdown_file)
+        if yaml_metadata and "title" in yaml_metadata:
+            title = yaml_metadata["title"]
+            title_count = content.count(title) if title else 0
+        else:
+            title_count = 0
+
+        # Determine if duplicates exist
+        has_duplicates = (
+            yaml_sections > 2  # More than one YAML frontmatter
+            or (title and title_count > 10)  # Title appears too many times
+            or file_size_mb > 30  # Suspiciously large file
+        )
+
+        return {
+            "has_duplicates": has_duplicates,
+            "file_size_mb": file_size_mb,
+            "yaml_sections": yaml_sections,
+            "title_count": title_count,
+            "title": title,
+        }
+
+    except Exception as e:
+        logger.debug(f"Failed to check for duplicates in {markdown_file}: {e}")
+        return {
+            "has_duplicates": False,
+            "file_size_mb": 0,
+            "yaml_sections": 0,
+            "title_count": 0,
+            "title": None,
+        }
 
 
 @cli.command()

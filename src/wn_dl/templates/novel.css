@@ -4,8 +4,8 @@
 ================================================================================
 EPUB ENHANCED CSS FOR WEB NOVEL DOWNLOADS
 - Based on modern EPUB3 standards and accessibility best practices
-- Uses Atkinson Hyperlegible font for optimal readability
-- Includes FiraCode Nerd Font for monospace content
+- Uses Bitter font for optimal readability (contemporary slab serif)
+- Optimized for novel reading (no monospace fonts needed)
 - Optimized for cross-platform e-reader compatibility
 ================================================================================
 */
@@ -117,52 +117,40 @@ table {
 /*
 ================================================================================
 2. FONT EMBEDDING (@font-face)
-   - Embeds Atkinson Hyperlegible for main text (excellent readability)
-   - Embeds FiraCode Nerd Font for monospace content (programming ligatures)
+   - Embeds Bitter for main text (contemporary slab serif for excellent readability)
+   - Optimized for novel text (no monospace fonts needed)
    - Ensure you have the legal right to embed the font (both are open source)
 ================================================================================
 */
 @font-face {
-    font-family: "Atkinson Hyperlegible";
-    font-weight: normal;
+    font-family: "Bitter";
+    font-weight: 400;
     font-style: normal;
-    src: url('fonts/AtkinsonHyperlegible-Regular.ttf');
+    src: url('fonts/Bitter-Regular.ttf');
 }
 
 @font-face {
-    font-family: "Atkinson Hyperlegible";
-    font-weight: normal;
+    font-family: "Bitter";
+    font-weight: 400;
     font-style: italic;
-    src: url('fonts/AtkinsonHyperlegible-Italic.ttf');
+    src: url('fonts/Bitter-Italic.ttf');
 }
 
 @font-face {
-    font-family: "Atkinson Hyperlegible";
-    font-weight: bold;
+    font-family: "Bitter";
+    font-weight: 700;
     font-style: normal;
-    src: url('fonts/AtkinsonHyperlegible-Bold.ttf');
+    src: url('fonts/Bitter-Bold.ttf');
 }
 
 @font-face {
-    font-family: "Atkinson Hyperlegible";
-    font-weight: bold;
+    font-family: "Bitter";
+    font-weight: 700;
     font-style: italic;
-    src: url('fonts/AtkinsonHyperlegible-BoldItalic.ttf');
+    src: url('fonts/Bitter-BoldItalic.ttf');
 }
 
-@font-face {
-    font-family: "FiraCode Nerd Font Mono";
-    font-weight: normal;
-    font-style: normal;
-    src: url('fonts/FiraCodeNerdFontMono-Regular.ttf');
-}
 
-@font-face {
-    font-family: "FiraCode Nerd Font Mono";
-    font-weight: bold;
-    font-style: normal;
-    src: url('fonts/FiraCodeNerdFontMono-Bold.ttf');
-}
 
 
 /*
@@ -175,7 +163,9 @@ table {
 
 body {
     /* Apply the embedded font with a generic fallback */
-    font-family: "Atkinson Hyperlegible", serif;
+    font-family: "Bitter", serif;
+    /* Prevent font synthesis - use only the actual font files */
+    font-synthesis: none;
     /* Let the user's device set the base font size. 100% is equivalent to 1em */
     font-size: 100%;
     /* Add small margins to the body to prevent text from touching the screen edges.
@@ -289,11 +279,13 @@ hr.scene-break {
 em,
 i {
     font-style: italic;
+    font-synthesis: none;
 }
 
 strong,
 b {
     font-weight: bold;
+    font-synthesis: none;
 }
 
 /* Links */
@@ -306,13 +298,12 @@ a:hover {
     text-decoration: none;
 }
 
-/* Code and monospace content */
+/* Code and monospace content (fallback to system fonts) */
 pre,
 code,
 .monospace {
-    font-family: "FiraCode Nerd Font Mono", "Courier New", monospace;
-    font-feature-settings: "liga" 1, "calt" 1;
-    /* Enable ligatures */
+    font-family: "Courier New", monospace;
+    /* Use system monospace fonts for any code content */
 }
 
 code {

@@ -37,9 +37,9 @@ selectors:
 
 # Request settings
 request:
-  rate_limit: 0.5 # Seconds between requests
-  max_retries: 3 # Maximum retry attempts
-  timeout: 30 # Request timeout in seconds
+  rate_limit: 2 # Seconds between requests (increased for stability)
+  max_retries: 5 # Maximum retry attempts (increased for reliability)
+  timeout: 45 # Request timeout in seconds (increased for slow responses)
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
 
   # Headers to send with requests
@@ -49,6 +49,8 @@ request:
     "Accept-Encoding": "gzip, deflate"
     "Connection": "keep-alive"
     "Upgrade-Insecure-Requests": "1"
+    "Cache-Control": "no-cache"
+    "Pragma": "no-cache"
 
 # Content cleaning configuration
 content_cleaning:
@@ -122,11 +124,34 @@ chapter_discovery:
     - "/b/{novel_slug}/chapter-{number}"
     - "/b/{novel_slug}/chapter-{number}-{title}"
 
+# Chapter downloading settings (conservative for NovelBin)
+chapter_downloading:
+  max_concurrent: 3 # Very low concurrency to avoid overwhelming server
+  chunk_size: 10 # Small chunks to reduce memory usage and server load
+  retry_failed: true # Retry failed chapter downloads
+  max_retries: 5 # More retries for reliability
+  delay_between_chunks: 3 # Longer delay between chunks (seconds)
+  delay_between_requests: 2 # Additional delay between individual requests
+  respect_rate_limit: true # Strictly follow rate limiting
+
 # Error handling
 error_handling:
-  # Retry configuration
-  retry_delays: [1, 2, 4, 8] # Exponential backoff delays
-  retry_on_status: [429, 500, 502, 503, 504] # HTTP status codes to retry
+  # Retry configuration (more conservative for NovelBin)
+  retry_delays: [2, 5, 10, 20, 40] # Longer exponential backoff delays
+  retry_on_status: [429, 500, 502, 503, 504, 520, 521, 522, 524] # Extended status codes
+
+  # Circuit breaker configuration
+  circuit_breaker:
+    failure_threshold: 3 # Lower threshold to trigger circuit breaker faster
+    recovery_timeout: 120 # Longer recovery time (2 minutes)
+    half_open_max_calls: 1 # Only allow 1 test call when half-open
+
+  # Rate limiting configuration
+  rate_limiting:
+    requests_per_second: 0.5 # Very conservative rate (1 request every 2 seconds)
+    burst_size: 1 # No burst allowed
+    adaptive: true # Adapt based on server responses
+    backoff_on_429: true # Back off when rate limited
 
   # Fallback strategies
   fallback_selectors:
@@ -215,6 +240,16 @@ output:
     # Chapter title formatting options
     chapter_title_format: "title_only" # Options: title_only, number_title, chapter_number_title, number_only
     chapter_number_format: "arabic" # Options: arabic, roman, roman_upper
+
+    # EbookLib backup generator settings
+    use_ebooklib: false # Force use of EbookLib instead of Pandoc
+    ebooklib_fallback: true # Enable automatic fallback to EbookLib when Pandoc fails
+    ebooklib_compression: true # Enable EPUB compression for smaller file sizes
+    ebooklib_validation: true # Enable EPUB structure validation
+
+    # Pandoc-specific settings (when not using EbookLib)
+    custom_css: true # Include custom CSS styling
+    pandoc_args: [] # Additional Pandoc command line arguments
 
 # Validation rules
 validation:

@@ -1,52 +1,119 @@
-# Web Novel Downloader (wn-dl)
+# 📚 Web Novel Downloader (wn-dl)
 
-A comprehensive tool for downloading and converting web novels to EPUB format with enhanced formatting and accessibility features.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 
-## Features
+A powerful, modular tool for downloading web novels and converting them to high-quality EPUB files with professional formatting and accessibility features.
 
-- **Multi-provider support**: Download from various web novel platforms
-- **EPUB generation**: Convert novels to high-quality EPUB files
-- **Enhanced formatting**: Proper chapter breaks, typography, and accessibility
-- **Configurable output**: Customize chapter title formats and styling
-- **Robust scraping**: Handle rate limiting, retries, and error recovery
+## ✨ Features
 
-## Installation
+* 🌐 **Multi-Provider Support** - Download from various web novel platforms
+* 📖 **Dual EPUB Generation** - Pandoc (primary) + EbookLib (fallback) for maximum compatibility
+* 🎨 **Professional Typography** - Beautiful Bitter fonts and optimized CSS styling
+* 📑 **Complete Navigation** - Full table of contents with chapter jumping
+* ⚡ **High Performance** - Concurrent processing with progress tracking
+* 🔧 **Highly Configurable** - Extensive customization options
+* 🛡️ **Robust & Reliable** - Rate limiting, retries, and error recovery
+* 📱 **eReader Optimized** - Compact file sizes and fast loading
+
+## 🚀 Quick Start
+
+### Installation
 
 ```bash
+# Install with uv (recommended)
+uv add wn-dl
+
+# Or with pip
 pip install wn-dl
 ```
 
-## Usage
+### Basic Usage
 
 ```bash
-# Download a novel
-wn-dl https://example.com/novel-url
+# Download a novel (uses EbookLib by default for scraping)
+wn-dl scrape -u https://example.com/novel-url
 
-# Specify output directory
-wn-dl https://example.com/novel-url --output ./novels
+# Generate EPUB from existing markdown (uses Pandoc by default)
+wn-dl generate-epub --input novel.md
 
-# Custom configuration
-wn-dl https://example.com/novel-url --config custom-config.yaml
+# Show detailed logging
+wn-dl --with-info scrape -u https://example.com/novel-url
 ```
 
-## Configuration
+## 📖 Documentation
 
-The tool supports extensive configuration options for:
+* **[Complete Usage Guide](docs/USAGE.md)** - Comprehensive usage instructions
+* **[Configuration Guide](docs/CONFIGURATION.md)** - All configuration options
+* **[Provider Development](docs/PROVIDER_DEVELOPMENT.md)** - Adding new novel sources
+* **[EPUB Generation](docs/EPUB_GENERATION.md)** - EPUB creation and customization
+* **[Troubleshooting](docs/TROUBLESHOOTING.md)** - Common issues and solutions
 
-- Chapter title formatting
-- EPUB styling and fonts
-- Rate limiting and retry behavior
-- Output formats and structure
+## 🎯 Key Features
 
-## EPUB Formatting Improvements
+### Dual EPUB Generation System
 
-This version includes significant improvements to EPUB formatting:
+* **Pandoc** (Primary): Professional-grade EPUB generation with advanced features
+* **EbookLib** (Fallback): Handles large novels (2000+ chapters) that cause Pandoc to fail
 
-1. **Configurable chapter titles**: Choose from multiple title formats
-2. **Proper page breaks**: Chapters start on new pages
-3. **Enhanced descriptions**: Proper paragraph formatting for novel descriptions
-4. **Accessibility**: Uses Atkinson Hyperlegible font for better readability
+### Smart Provider System
 
-## License
+* Auto-detection of novel sources
+* Modular provider architecture
+* Easy to extend with new sites
 
-MIT License - see LICENSE file for details.
+### Optimized for Novels
+
+* Removed unnecessary monospace fonts (67-94% smaller files)
+* Beautiful Bitter typography for excellent reading
+* Complete table of contents for easy navigation
+
+## 🏗️ Architecture
+
+```
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   Web Novels    │───▶│   wn-dl Scraper  │───▶│   EPUB Files    │
+│                 │    │                  │    │                 │
+│ • NovelFull     │    │ • Provider System│    │ • Pandoc (High  │
+│ • NovelBin      │    │ • Rate Limiting  │    │   Quality)      │
+│ • Custom Sites  │    │ • Progress Track │    │ • EbookLib      │
+└─────────────────┘    └──────────────────┘    │   (Large Novels)│
+                                               └─────────────────┘
+```
+
+## 🤝 Contributing
+
+We welcome contributions! Please see our [Contributing Guide](docs/CONTRIBUTING.md) for details.
+
+### Development Setup
+
+```bash
+# Clone the repository
+git clone https://github.com/wongpinter/webnovel-scraper.git
+cd webnovel-scraper
+
+# Install with uv (recommended)
+uv sync
+
+# Or with pip
+pip install -e ".[dev]"
+```
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## 🙏 Acknowledgments
+
+* **Pandoc** - Primary EPUB generation engine
+* **EbookLib** - Fallback EPUB generation for large novels
+* **Bitter Fonts** - Beautiful typography for novel reading
+* **Rich** - Beautiful terminal UI and progress tracking
+
+## 📊 Project Status
+
+✅ **Stable** - Ready for production use with comprehensive EPUB generation capabilities.
+
+---
+
+**Made with ❤️ for web novel readers everywhere**

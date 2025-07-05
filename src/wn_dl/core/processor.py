@@ -471,7 +471,21 @@ class NovelProcessor:
             List of scraped chapter data
         """
         chapters = []
-        semaphore = asyncio.Semaphore(self.max_workers)
+
+        # Use provider-specific settings if available
+        max_workers = getattr(
+            scraper, "get_max_concurrent_requests", lambda: self.max_workers
+        )()
+        chunk_size = getattr(scraper, "get_chunk_size", lambda: self.chunk_size)()
+        delay_between_chunks = getattr(
+            scraper, "get_delay_between_chunks", lambda: 1.0
+        )()
+
+        logger.info(
+            f"Using provider-specific settings: max_workers={max_workers}, chunk_size={chunk_size}, delay={delay_between_chunks}s"
+        )
+
+        semaphore = asyncio.Semaphore(max_workers)
 
         async def scrape_single_chapter(
             chapter_info: Dict[str, str],
@@ -503,10 +517,10 @@ class NovelProcessor:
                     return None
 
         # Process chapters in chunks to manage memory
-        for i in range(0, len(chapter_list), self.chunk_size):
-            chunk = chapter_list[i : i + self.chunk_size]
+        for i in range(0, len(chapter_list), chunk_size):
+            chunk = chapter_list[i : i + chunk_size]
             logger.info(
-                f"Processing chunk {i//self.chunk_size + 1}/{(len(chapter_list) + self.chunk_size - 1)//self.chunk_size}"
+                f"Processing chunk {i//chunk_size + 1}/{(len(chapter_list) + chunk_size - 1)//chunk_size}"
             )
 
             # Create tasks for this chunk
@@ -521,6 +535,11 @@ class NovelProcessor:
                     chapters.append(result)
                 elif isinstance(result, Exception):
                     logger.error(f"Chapter scraping exception: {result}")
+
+            # Add delay between chunks (except for the last chunk)
+            if i + chunk_size < len(chapter_list):
+                logger.debug(f"Waiting {delay_between_chunks}s before next chunk...")
+                await asyncio.sleep(delay_between_chunks)
 
         # Filter out None values and sort by chapter number
         valid_chapters = [ch for ch in chapters if ch is not None]
@@ -547,7 +566,20 @@ class NovelProcessor:
             novel_dir: Novel output directory
             existing_chapters: List of existing chapter sequence numbers
         """
-        semaphore = asyncio.Semaphore(self.max_workers)
+        # Use provider-specific settings if available
+        max_workers = getattr(
+            scraper, "get_max_concurrent_requests", lambda: self.max_workers
+        )()
+        chunk_size = getattr(scraper, "get_chunk_size", lambda: self.chunk_size)()
+        delay_between_chunks = getattr(
+            scraper, "get_delay_between_chunks", lambda: 1.0
+        )()
+
+        logger.info(
+            f"Individual processing with: max_workers={max_workers}, chunk_size={chunk_size}, delay={delay_between_chunks}s"
+        )
+
+        semaphore = asyncio.Semaphore(max_workers)
 
         async def process_single_chapter(
             chapter_info: Dict[str, str], sequence_number: int
@@ -599,10 +631,10 @@ class NovelProcessor:
                     self._notify_progress()
 
         # Process chapters in chunks to manage memory and connections
-        for i in range(0, len(chapter_list), self.chunk_size):
-            chunk = chapter_list[i : i + self.chunk_size]
+        for i in range(0, len(chapter_list), chunk_size):
+            chunk = chapter_list[i : i + chunk_size]
             logger.info(
-                f"Processing chunk {i//self.chunk_size + 1}/{(len(chapter_list) + self.chunk_size - 1)//self.chunk_size}"
+                f"Processing chunk {i//chunk_size + 1}/{(len(chapter_list) + chunk_size - 1)//chunk_size}"
             )
 
             # Create tasks for this chunk
@@ -614,9 +646,10 @@ class NovelProcessor:
             # Wait for chunk completion
             await asyncio.gather(*tasks, return_exceptions=True)
 
-            # Small delay between chunks to be respectful to servers
-            if i + self.chunk_size < len(chapter_list):
-                await asyncio.sleep(1.0)
+            # Provider-specific delay between chunks
+            if i + chunk_size < len(chapter_list):
+                logger.debug(f"Waiting {delay_between_chunks}s before next chunk...")
+                await asyncio.sleep(delay_between_chunks)
 
     def add_progress_callback(
         self, callback: Callable[[ScrapingProgress], None]

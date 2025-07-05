@@ -8,8 +8,8 @@ including support for paginated chapter discovery.
 import asyncio
 import logging
 import re
-from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urljoin, urlparse
+from typing import Dict, List, Optional
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -315,7 +315,7 @@ class NovelFullScraper(BaseNovelScraper):
         return "Untitled Chapter"
 
     def _extract_chapter_content(self, soup: BeautifulSoup) -> str:
-        """Extract and clean chapter content."""
+        """Extract and clean chapter content with ad removal and character fixes."""
         selector = self.config.get("selectors", {}).get("chapter_content")
         content_element = soup.select_one(selector)
 
@@ -336,9 +336,214 @@ class NovelFullScraper(BaseNovelScraper):
         for p in content_element.find_all(["p", "div"], recursive=True):
             text = p.get_text(strip=True)
             if text and text not in paragraphs:
-                paragraphs.append(text)
+                # Clean the text content
+                cleaned_text = self._clean_paragraph_content(text)
+                if cleaned_text:  # Only add if not filtered out
+                    paragraphs.append(cleaned_text)
 
         return "\n\n".join(paragraphs)
+
+    def _clean_paragraph_content(self, text: str) -> str:
+        """
+        Clean paragraph content by removing ads and fixing invalid characters.
+
+        Args:
+            text: Raw paragraph text
+
+        Returns:
+            Cleaned text, or empty string if paragraph should be removed
+        """
+        if not text:
+            return ""
+
+        # Convert to lowercase for ad detection (but preserve original case for output)
+        text_lower = text.lower()
+
+        # Ad detection patterns - remove paragraphs containing these
+        ad_patterns = [
+            # Common ad indicators
+            "advertisement",
+            "sponsored",
+            "ads by",
+            "google ads",
+            "click here",
+            "visit our",
+            "subscribe to",
+            "follow us",
+            "like us on",
+            "join our",
+            "download our app",
+            # NovelFull specific ad patterns
+            "novelfull.com",
+            "read more at novelfull",
+            "support us by",
+            "donate to",
+            "patreon",
+            "discord server",
+            "telegram",
+            "facebook page",
+            # Generic promotional content
+            "support the author",
+            "buy me a coffee",
+            "ko-fi",
+            "paypal",
+            "support translation",
+            "translator note",
+            "tn:",
+            "tl:",
+            "pr:",
+            "editor note",
+            "ed:",
+            # Navigation/UI elements that might leak through
+            "previous chapter",
+            "next chapter",
+            "table of contents",
+            "bookmark this",
+            "add to library",
+            "reading list",
+            # Common spam/promotional phrases
+            "earn money",
+            "make money",
+            "free download",
+            "limited time",
+            "special offer",
+            "discount",
+            "promo code",
+            "coupon",
+            "affiliate",
+        ]
+
+        # Check if paragraph contains ad content
+        for pattern in ad_patterns:
+            if pattern in text_lower:
+                logger.debug(f"Removing ad paragraph: {text[:50]}...")
+                return ""  # Remove this paragraph
+
+        # Character replacements for invalid/problematic characters
+        char_replacements = {
+            # Curly quotes to straight quotes
+            "'": "'",  # Right single quotation mark
+            "'": "'",  # Left single quotation mark
+            """: '"',  # Left double quotation mark
+            """: '"',  # Right double quotation mark
+            # Additional quote variations
+            "″": '"',  # Double prime (often used as quotes)
+            "‟": '"',  # Double high-reversed-9 quotation mark
+            "‛": "'",  # Single high-reversed-9 quotation mark
+            "´": "'",  # Acute accent (often used as apostrophe)
+            "`": "'",  # Grave accent (often used as apostrophe)
+            "ˈ": "'",  # Primary stress mark (sometimes used as apostrophe)
+            # Em/en dashes to regular hyphens (for better compatibility)
+            "—": "-",  # Em dash
+            "–": "-",  # En dash
+            "―": "-",  # Horizontal bar
+            # Other problematic Unicode characters
+            "…": "...",  # Horizontal ellipsis
+            "«": '"',  # Left-pointing double angle quotation mark
+            "»": '"',  # Right-pointing double angle quotation mark
+            "‚": ",",  # Single low-9 quotation mark
+            "„": '"',  # Double low-9 quotation mark
+            "‹": "'",  # Single left-pointing angle quotation mark
+            "›": "'",  # Single right-pointing angle quotation mark
+            # Non-breaking spaces and other whitespace
+            "\u00a0": " ",  # Non-breaking space
+            "\u2009": " ",  # Thin space
+            "\u200a": " ",  # Hair space
+            "\u200b": "",  # Zero-width space
+            "\u200c": "",  # Zero-width non-joiner
+            "\u200d": "",  # Zero-width joiner
+            "\ufeff": "",  # Zero-width no-break space (BOM)
+            # Other special characters that can cause issues
+            "¡": "!",  # Inverted exclamation mark
+            "¿": "?",  # Inverted question mark
+            "§": "",  # Section sign
+            "¶": "",  # Pilcrow sign
+            "†": "",  # Dagger
+            "‡": "",  # Double dagger
+            "•": "*",  # Bullet
+            "‰": "%",  # Per mille sign
+            "′": "'",  # Prime (sometimes used as apostrophe)
+        }
+
+        # Apply character replacements
+        cleaned_text = text
+        for old_char, new_char in char_replacements.items():
+            cleaned_text = cleaned_text.replace(old_char, new_char)
+
+        # Escape markdown special characters to prevent formatting issues
+        cleaned_text = self._escape_markdown_characters(cleaned_text)
+
+        # Additional cleanup
+        # Remove excessive whitespace
+        cleaned_text = re.sub(r"\s+", " ", cleaned_text).strip()
+
+        # Remove empty parentheses or brackets that might be left from ad removal
+        cleaned_text = re.sub(r"\(\s*\)", "", cleaned_text)
+        cleaned_text = re.sub(r"\[\s*\]", "", cleaned_text)
+        cleaned_text = re.sub(r"\{\s*\}", "", cleaned_text)
+
+        # Remove standalone punctuation
+        cleaned_text = re.sub(r"^\s*[.,;:!?]+\s*$", "", cleaned_text)
+
+        return cleaned_text.strip()
+
+    def _escape_markdown_characters(self, text: str) -> str:
+        """
+        Escape markdown special characters to prevent formatting issues.
+
+        Args:
+            text: Text that may contain markdown special characters
+
+        Returns:
+            Text with markdown characters properly escaped
+        """
+        if not text:
+            return ""
+
+        # Markdown characters that need escaping in content
+        # Note: We're being selective here - only escaping characters that commonly
+        # cause issues in novel content, not all possible markdown characters
+        markdown_escapes = {
+            # Backslash must be first to avoid double-escaping
+            "\\": "\\\\",
+            # Characters that commonly appear in novels and cause markdown issues
+            "*": "\\*",  # Asterisk (bold/italic)
+            "_": "\\_",  # Underscore (bold/italic)
+            "`": "\\`",  # Backtick (code)
+            "#": "\\#",  # Hash (headers) - only at start of line
+            # Brackets and parentheses (links/images)
+            "[": "\\[",
+            "]": "\\]",
+            # Less common but problematic
+            "~": "\\~",  # Strikethrough
+            "^": "\\^",  # Superscript
+            "|": "\\|",  # Tables
+            # HTML-like characters
+            "<": "&lt;",
+            ">": "&gt;",
+            "&": "&amp;",
+        }
+
+        escaped_text = text
+
+        # Apply escaping
+        for char, escaped in markdown_escapes.items():
+            if char == "#":
+                # Only escape # at the beginning of lines (headers)
+                escaped_text = re.sub(r"^#", "\\#", escaped_text, flags=re.MULTILINE)
+            else:
+                escaped_text = escaped_text.replace(char, escaped)
+
+        # Handle special cases
+        # Escape horizontal rules (--- or ***) at start of line
+        escaped_text = re.sub(
+            r"^(-{3,}|\*{3,})$", r"\\\1", escaped_text, flags=re.MULTILINE
+        )
+
+        # Escape numbered lists that might be interpreted as markdown
+        escaped_text = re.sub(r"^(\d+)\.", r"\1\\.", escaped_text, flags=re.MULTILINE)
+
+        return escaped_text
 
     async def _get_chapters_static(self, novel_url: str) -> List[Dict[str, str]]:
         """Get chapters from static page (fallback method)."""
@@ -736,3 +941,17 @@ class NovelFullScraper(BaseNovelScraper):
                         continue
 
         return None
+
+    def get_max_concurrent_requests(self) -> int:
+        """Get maximum concurrent requests from provider config."""
+        return self.config.get("chapter_downloading", {}).get("max_concurrent", 10)
+
+    def get_chunk_size(self) -> int:
+        """Get chunk size from provider config."""
+        return self.config.get("chapter_downloading", {}).get("chunk_size", 50)
+
+    def get_delay_between_chunks(self) -> float:
+        """Get delay between chunks from provider config."""
+        return self.config.get("chapter_downloading", {}).get(
+            "delay_between_chunks", 1.0
+        )

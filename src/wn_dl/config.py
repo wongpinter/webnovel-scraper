@@ -82,13 +82,14 @@ class ConfigManager:
                 "chapter_level": 2,
                 "include_toc": True,
                 "custom_css": True,
+                "use_ebooklib": False,  # Default to pandoc if available
                 "pandoc_args": [],
                 # Chapter title formatting options
                 "chapter_title_format": "title_only",  # Options: title_only, number_title, chapter_number_title, number_only
                 "chapter_number_format": "arabic",  # Options: arabic, roman, roman_upper
             },
             "logging": {
-                "level": "INFO",
+                "level": "WARNING",  # Default to silent (WARNING level)
                 "format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
                 "file": None,
             },

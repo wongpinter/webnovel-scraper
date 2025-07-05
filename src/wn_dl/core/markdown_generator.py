@@ -11,7 +11,12 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-from ..utils import clean_filename, create_safe_directory
+from ..utils import (
+    clean_filename,
+    create_safe_directory,
+    sanitize_markdown_content,
+    validate_markdown_content,
+)
 from .models import ChapterData, NovelMetadata
 
 logger = logging.getLogger(__name__)
@@ -323,9 +328,11 @@ class MarkdownGenerator:
         else:
             yaml_data["date"] = datetime.now().strftime("%Y-%m-%d")
 
-        # Add cover image if available
+        # Add cover image if available (use absolute path)
         if cover_path:
-            yaml_data["cover-image"] = cover_path
+            # Convert to absolute path for better compatibility
+            cover_abs_path = Path(cover_path).resolve()
+            yaml_data["cover-image"] = str(cover_abs_path)
 
         # Add EPUB-specific settings
         yaml_data.update(
@@ -343,22 +350,30 @@ class MarkdownGenerator:
 
     def _generate_title_page(self, metadata: NovelMetadata) -> str:
         """
-        Generate title page content.
+        Generate title page content with markdown-safe formatting.
 
         Args:
             metadata: Novel metadata
 
         Returns:
-            Title page markdown
+            Title page markdown with safe content
         """
         parts = []
 
-        # Main title
-        parts.append(f"# {metadata.title}")
+        # Main title (sanitize for markdown safety)
+        safe_title = (
+            sanitize_markdown_content(metadata.title) if metadata.title else "Untitled"
+        )
+        parts.append(f"# {safe_title}")
         parts.append("")
 
-        # Author
-        parts.append(f"**Author:** {metadata.author}")
+        # Author (sanitize for markdown safety)
+        safe_author = (
+            sanitize_markdown_content(metadata.author)
+            if metadata.author
+            else "Unknown Author"
+        )
+        parts.append(f"**Author:** {safe_author}")
         parts.append("")
 
         # Status
@@ -367,9 +382,12 @@ class MarkdownGenerator:
             parts.append(f"**Status:** {status_text}")
             parts.append("")
 
-        # Genres
+        # Genres (sanitize for markdown safety)
         if metadata.genres:
-            genres_text = ", ".join(metadata.genres)
+            safe_genres = [
+                sanitize_markdown_content(genre) for genre in metadata.genres
+            ]
+            genres_text = ", ".join(safe_genres)
             parts.append(f"**Genres:** {genres_text}")
             parts.append("")
 
@@ -389,19 +407,23 @@ class MarkdownGenerator:
             parts.append(formatted_description)
             parts.append("")
 
-        # Tags
+        # Tags (sanitize for markdown safety)
         if metadata.tags:
             parts.append("## Tags")
             parts.append("")
-            tags_text = ", ".join(metadata.tags)
+            safe_tags = [sanitize_markdown_content(tag) for tag in metadata.tags]
+            tags_text = ", ".join(safe_tags)
             parts.append(tags_text)
             parts.append("")
 
-        # Alternative names
+        # Alternative names (sanitize for markdown safety)
         if metadata.alternative_names:
             parts.append("## Alternative Names")
             parts.append("")
-            alt_names_text = ", ".join(metadata.alternative_names)
+            safe_alt_names = [
+                sanitize_markdown_content(name) for name in metadata.alternative_names
+            ]
+            alt_names_text = ", ".join(safe_alt_names)
             parts.append(alt_names_text)
             parts.append("")
 
@@ -432,9 +454,9 @@ class MarkdownGenerator:
 
         for i, chapter in enumerate(chapters):
             chapter_num = chapter.chapter_number or (i + 1)
-            # Create anchor link using cleaned title
+            # Create anchor link using cleaned title and chapter number for uniqueness
             cleaned_title = self._clean_chapter_title(chapter.title, chapter_num)
-            anchor = self._create_anchor(cleaned_title)
+            anchor = self._create_unique_anchor(cleaned_title, chapter_num)
 
             # For TOC, always use "Chapter X - Title" format for clarity
             toc_title = f"Chapter {chapter_num} - {cleaned_title}"
@@ -474,9 +496,9 @@ class MarkdownGenerator:
         # Format chapter title based on configuration
         chapter_title = self._format_chapter_title(chapter.title, chapter_num)
 
-        # Create heading with anchor using cleaned title for consistency
+        # Create heading with anchor using cleaned title and chapter number for uniqueness
         cleaned_title = self._clean_chapter_title(chapter.title, chapter_num)
-        anchor = self._create_anchor(cleaned_title)
+        anchor = self._create_unique_anchor(cleaned_title, chapter_num)
         parts.append(f"{heading_level} {chapter_title} {{#{anchor}}}")
         parts.append("")
 
@@ -497,28 +519,32 @@ class MarkdownGenerator:
 
     def _format_chapter_title(self, title: str, chapter_num: int) -> str:
         """
-        Format chapter title based on configuration.
+        Format chapter title based on configuration with markdown safety.
 
         Args:
             title: Chapter title
             chapter_num: Chapter number
 
         Returns:
-            Formatted chapter title
+            Formatted chapter title safe for markdown
         """
         if self.chapter_title_format == "title_only":
-            return self._clean_chapter_title(title, chapter_num)
+            clean_title = self._clean_chapter_title(title, chapter_num)
+            return sanitize_markdown_content(clean_title)
         elif self.chapter_title_format == "number_title":
             clean_title = self._clean_chapter_title(title, chapter_num)
-            return f"{chapter_num}. {clean_title}"
+            safe_title = sanitize_markdown_content(clean_title)
+            return f"{chapter_num}. {safe_title}"
         elif self.chapter_title_format == "chapter_number_title":
             clean_title = self._clean_chapter_title(title, chapter_num)
-            return f"Chapter {chapter_num}: {clean_title}"
+            safe_title = sanitize_markdown_content(clean_title)
+            return f"Chapter {chapter_num}: {safe_title}"
         elif self.chapter_title_format == "number_only":
             return str(chapter_num)
         else:
             # Default to title only
-            return self._clean_chapter_title(title, chapter_num)
+            clean_title = self._clean_chapter_title(title, chapter_num)
+            return sanitize_markdown_content(clean_title)
 
     def _clean_chapter_title(self, title: str, chapter_num: int) -> str:
         """
@@ -592,16 +618,23 @@ class MarkdownGenerator:
 
     def _format_description(self, description: str) -> str:
         """
-        Format novel description with proper paragraph breaks.
+        Format novel description with proper paragraph breaks and markdown validation.
 
         Args:
             description: Raw description text
 
         Returns:
-            Formatted description with proper paragraphs
+            Formatted description with proper paragraphs and markdown safety
         """
         if not description:
             return ""
+
+        # Validate and sanitize description for markdown safety
+        if not validate_markdown_content(description):
+            logger.warning(
+                "Description contains potentially problematic markdown patterns, sanitizing..."
+            )
+            description = sanitize_markdown_content(description)
 
         # Split by common paragraph separators
         # Handle various line break patterns
@@ -646,14 +679,21 @@ class MarkdownGenerator:
 
     def _format_chapter_content(self, content: str) -> str:
         """
-        Format chapter content for enhanced EPUB markdown.
+        Format chapter content for enhanced EPUB markdown with validation.
 
         Args:
             content: Raw chapter content
 
         Returns:
-            Formatted content with enhanced structure
+            Formatted content with enhanced structure and markdown safety
         """
+        # Validate content for markdown safety
+        if not validate_markdown_content(content):
+            logger.warning(
+                "Content contains potentially problematic markdown patterns, sanitizing..."
+            )
+            content = sanitize_markdown_content(content)
+
         # Split into paragraphs
         paragraphs = content.split("\n\n")
 
@@ -815,17 +855,52 @@ class MarkdownGenerator:
 
         return anchor.strip("-")
 
+    def _create_unique_anchor(self, title: str, chapter_num: int) -> str:
+        """
+        Create unique anchor link from title and chapter number to prevent duplicates.
+
+        This solves the Pandoc duplicate identifier issue by ensuring each chapter
+        has a unique anchor even if titles are the same.
+
+        Args:
+            title: Chapter title
+            chapter_num: Chapter number for uniqueness
+
+        Returns:
+            Unique anchor string in format: "chapter-{num}-{title-slug}"
+        """
+        # Create base anchor from title
+        title_anchor = self._create_anchor(title)
+
+        # If title anchor is empty, use a generic name
+        # But allow single characters (like "A", "B") to be preserved
+        if not title_anchor:
+            title_anchor = "untitled"
+
+        # Create unique anchor with chapter number prefix
+        # Format: "chapter-{num}-{title-slug}"
+        unique_anchor = f"chapter-{chapter_num}-{title_anchor}"
+
+        # Ensure it doesn't exceed reasonable length (Pandoc handles long IDs but keep it clean)
+        if len(unique_anchor) > 100:
+            # Truncate title part but keep chapter number for uniqueness
+            max_title_length = 100 - len(f"chapter-{chapter_num}-")
+            title_anchor = title_anchor[:max_title_length].rstrip("-")
+            unique_anchor = f"chapter-{chapter_num}-{title_anchor}"
+
+        return unique_anchor
+
     def _generate_filename(self, title: str) -> str:
         """
-        Generate filename for markdown file.
+        Generate Unix-safe filename for markdown file using underscores.
 
         Args:
             title: Novel title
 
         Returns:
-            Generated filename
+            Generated filename with Unix-safe naming
         """
-        base_name = clean_filename(title)
+        base_name = clean_filename(title, use_underscores=True)
         return f"{base_name}.md"
 
     def generate_statistics(self, chapters: List[ChapterData]) -> Dict[str, Any]:

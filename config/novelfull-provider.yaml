@@ -64,8 +64,8 @@ chapter_discovery:
 
 # Chapter downloading settings
 chapter_downloading:
-  max_concurrent: 20 # Maximum concurrent chapter downloads
-  chunk_size: 50 # Number of chapters to process in each chunk
+  max_concurrent: 40 # Maximum concurrent chapter downloads
+  chunk_size: 60 # Number of chapters to process in each chunk
   retry_failed: true # Retry failed chapter downloads
   max_retries: 3 # Maximum retries for failed chapters
   delay_between_chunks: 0.5 # Delay in seconds between chunks
@@ -75,18 +75,34 @@ content_processing:
   remove_selectors:
     - ".ads"
     - ".advertisement"
+    - ".ad-container"
+    - ".google-ads"
+    - ".adsense"
     - ".chapter-nav"
     - ".btn-group"
     - ".text-center"
+    - ".support-author"
+    - ".donation"
+    - ".patreon"
+    - ".social-links"
+    - ".share-buttons"
+    - ".navigation"
+    - ".breadcrumb"
     - "script"
     - "style"
     - ".bg-info"
     - "#chapter_error"
+    - ".translator-note"
+    - ".author-note"
+    - ".promo"
+    - ".banner"
 
   transformations:
     - type: "remove_empty_paragraphs"
     - type: "normalize_whitespace"
     - type: "remove_duplicate_content"
+    - type: "remove_ad_paragraphs"
+    - type: "fix_invalid_characters"
 
 # Rate limiting
 rate_limiting:
@@ -103,3 +119,22 @@ error_handling:
 output:
   chapter_title_format: "title_only"
   include_chapter_numbers: true
+
+  # EPUB specific settings
+  epub:
+    chapter_level: 2 # Chapter break level for Pandoc
+    include_toc: true # Include table of contents
+    toc_depth: 2 # TOC depth
+    # Chapter title formatting options
+    chapter_title_format: "title_only" # Options: title_only, number_title, chapter_number_title, number_only
+    chapter_number_format: "arabic" # Options: arabic, roman, roman_upper
+
+    # EbookLib backup generator settings
+    use_ebooklib: false # Force use of EbookLib instead of Pandoc
+    ebooklib_fallback: true # Enable automatic fallback to EbookLib when Pandoc fails
+    ebooklib_compression: true # Enable EPUB compression for smaller file sizes
+    ebooklib_validation: true # Enable EPUB structure validation
+
+    # Pandoc-specific settings (when not using EbookLib)
+    custom_css: true # Include custom CSS styling
+    pandoc_args: [] # Additional Pandoc command line arguments

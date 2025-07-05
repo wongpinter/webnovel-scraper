@@ -4,8 +4,10 @@ NovelBin scraper implementation.
 This module provides a concrete scraper for NovelBin (novelbin.com).
 """
 
+import asyncio
 import logging
 import re
+import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
@@ -27,6 +29,39 @@ class NovelBinScraper(BaseNovelScraper):
     def get_provider_name(self) -> str:
         """Get the provider name."""
         return "NovelBin"
+
+    def get_max_concurrent_requests(self) -> int:
+        """
+        Get maximum concurrent requests for NovelBin.
+
+        NovelBin is very restrictive with rate limiting, so we use
+        much lower concurrency than other providers.
+
+        Returns:
+            Maximum number of concurrent requests
+        """
+        download_config = self.config.get("chapter_downloading", {})
+        return download_config.get("max_concurrent", 3)
+
+    def get_chunk_size(self) -> int:
+        """
+        Get chunk size for processing chapters.
+
+        Returns:
+            Number of chapters to process in each chunk
+        """
+        download_config = self.config.get("chapter_downloading", {})
+        return download_config.get("chunk_size", 10)
+
+    def get_delay_between_chunks(self) -> float:
+        """
+        Get delay between processing chunks.
+
+        Returns:
+            Delay in seconds between chunks
+        """
+        download_config = self.config.get("chapter_downloading", {})
+        return download_config.get("delay_between_chunks", 3.0)
 
     async def get_novel_metadata(self, novel_url: str) -> Optional[NovelMetadata]:
         """

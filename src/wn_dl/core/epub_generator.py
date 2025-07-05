@@ -22,26 +22,34 @@ class EPUBGenerator:
     Handles Pandoc integration, CSS styling, and EPUB validation.
     """
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any], silent: bool = False):
         """
         Initialize EPUB generator with configuration.
 
         Args:
             config: EPUB generation configuration
+            silent: If True, suppress verbose output
         """
         self.config = config
         self.epub_config = config.get("epub", {})
+        self.silent = silent
         self.chapter_level = self.epub_config.get("chapter_level", 2)
         self.include_toc = self.epub_config.get("include_toc", True)
         self.custom_css = self.epub_config.get("custom_css", True)
         self.pandoc_args = self.epub_config.get("pandoc_args", [])
 
+        # EbookLib fallback settings
+        self.ebooklib_fallback = self.epub_config.get("ebooklib_fallback", True)
+        self.force_ebooklib = self.epub_config.get("use_ebooklib", False)
+
         # Check if Pandoc is available
         self.pandoc_available = self._check_pandoc()
 
-        logger.debug(
-            f"EPUBGenerator initialized, Pandoc available: {self.pandoc_available}"
-        )
+        if not self.silent:
+            logger.debug(
+                f"EPUBGenerator initialized, Pandoc available: {self.pandoc_available}, "
+                f"EbookLib fallback: {self.ebooklib_fallback}, Force EbookLib: {self.force_ebooklib}"
+            )
 
     def generate_epub(
         self,
@@ -64,9 +72,23 @@ class EPUBGenerator:
         Returns:
             Path to generated EPUB file or None if failed
         """
+        # Check if we should force ebooklib usage
+        if self.force_ebooklib:
+            logger.info("Forcing EbookLib EPUB generation")
+            return self._generate_epub_with_ebooklib(
+                markdown_file, output_dir, novel_title, css_file, metadata
+            )
+
+        # Check if pandoc is available
         if not self.pandoc_available:
-            logger.error("Pandoc is not available. Cannot generate EPUB.")
-            return None
+            if self.ebooklib_fallback:
+                logger.warning("Pandoc not available, falling back to EbookLib")
+                return self._generate_epub_with_ebooklib(
+                    markdown_file, output_dir, novel_title, css_file, metadata
+                )
+            else:
+                logger.error("Pandoc is not available. Cannot generate EPUB.")
+                return None
 
         try:
             # Create output directory
@@ -87,12 +109,16 @@ class EPUBGenerator:
                 markdown_file, str(epub_path), css_file, metadata
             )
 
-            # Run Pandoc
+            # Calculate timeout based on file size
+            timeout = self._calculate_timeout(markdown_file)
+            logger.info(f"Using timeout of {timeout} seconds for EPUB generation")
+
+            # Run Pandoc with dynamic timeout
             result = subprocess.run(
                 pandoc_cmd,
                 capture_output=True,
                 text=True,
-                timeout=300,  # 5 minute timeout
+                timeout=timeout,
             )
 
             if result.returncode == 0:
@@ -101,13 +127,37 @@ class EPUBGenerator:
             else:
                 logger.error(f"Pandoc failed with return code {result.returncode}")
                 logger.error(f"Pandoc stderr: {result.stderr}")
+
+                # Provide specific guidance for large file failures
+                if result.returncode == -9:
+                    self._handle_large_file_failure(markdown_file)
+
+                # Try fallback to ebooklib if enabled
+                if self.ebooklib_fallback:
+                    logger.warning("Pandoc failed, attempting fallback to EbookLib")
+                    return self._generate_epub_with_ebooklib(
+                        markdown_file, output_dir, novel_title, css_file, metadata
+                    )
+
                 return None
 
         except subprocess.TimeoutExpired:
             logger.error("Pandoc process timed out")
+            # Try fallback to ebooklib if enabled
+            if self.ebooklib_fallback:
+                logger.warning("Pandoc timed out, attempting fallback to EbookLib")
+                return self._generate_epub_with_ebooklib(
+                    markdown_file, output_dir, novel_title, css_file, metadata
+                )
             return None
         except Exception as e:
             logger.error(f"Error generating EPUB: {e}")
+            # Try fallback to ebooklib if enabled
+            if self.ebooklib_fallback:
+                logger.warning("Pandoc error, attempting fallback to EbookLib")
+                return self._generate_epub_with_ebooklib(
+                    markdown_file, output_dir, novel_title, css_file, metadata
+                )
             return None
 
     def generate_epub_with_progress(
@@ -133,9 +183,37 @@ class EPUBGenerator:
         Returns:
             Path to generated EPUB file or None if failed
         """
+        # Check if we should force ebooklib usage
+        if self.force_ebooklib:
+            if progress_callback:
+                progress_callback("Using EbookLib EPUB generation...")
+            return self._generate_epub_with_ebooklib_progress(
+                markdown_file,
+                output_dir,
+                novel_title,
+                css_file,
+                metadata,
+                progress_callback,
+            )
+
+        # Check if pandoc is available
         if not self.pandoc_available:
-            logger.error("Pandoc is not available. Cannot generate EPUB.")
-            return None
+            if self.ebooklib_fallback:
+                if progress_callback:
+                    progress_callback(
+                        "Pandoc not available, falling back to EbookLib..."
+                    )
+                return self._generate_epub_with_ebooklib_progress(
+                    markdown_file,
+                    output_dir,
+                    novel_title,
+                    css_file,
+                    metadata,
+                    progress_callback,
+                )
+            else:
+                logger.error("Pandoc is not available. Cannot generate EPUB.")
+                return None
 
         try:
             if progress_callback:
@@ -168,8 +246,14 @@ class EPUBGenerator:
             if progress_callback:
                 progress_callback("Running Pandoc conversion...")
 
-            # Run Pandoc with progress monitoring
-            result = self._run_pandoc_with_progress(pandoc_cmd, progress_callback)
+            # Calculate timeout based on file size
+            timeout = self._calculate_timeout(markdown_file)
+            logger.info(f"Using timeout of {timeout} seconds for EPUB generation")
+
+            # Run Pandoc with progress monitoring and dynamic timeout
+            result = self._run_pandoc_with_progress(
+                pandoc_cmd, progress_callback, timeout
+            )
 
             if result.returncode == 0:
                 if progress_callback:
@@ -181,23 +265,66 @@ class EPUBGenerator:
                     progress_callback("EPUB generation failed!")
                 logger.error(f"Pandoc failed with return code {result.returncode}")
                 logger.error(f"Pandoc stderr: {result.stderr}")
+
+                # Provide specific guidance for large file failures
+                if result.returncode == -9:
+                    self._handle_large_file_failure(markdown_file)
+
+                # Try fallback to ebooklib if enabled
+                if self.ebooklib_fallback:
+                    if progress_callback:
+                        progress_callback("Pandoc failed, trying EbookLib fallback...")
+                    return self._generate_epub_with_ebooklib_progress(
+                        markdown_file,
+                        output_dir,
+                        novel_title,
+                        css_file,
+                        metadata,
+                        progress_callback,
+                    )
+
                 return None
 
         except subprocess.TimeoutExpired:
             if progress_callback:
                 progress_callback("EPUB generation timed out!")
             logger.error("Pandoc process timed out")
+            # Try fallback to ebooklib if enabled
+            if self.ebooklib_fallback:
+                if progress_callback:
+                    progress_callback("Pandoc timed out, trying EbookLib fallback...")
+                return self._generate_epub_with_ebooklib_progress(
+                    markdown_file,
+                    output_dir,
+                    novel_title,
+                    css_file,
+                    metadata,
+                    progress_callback,
+                )
             return None
         except Exception as e:
             if progress_callback:
                 progress_callback(f"EPUB generation error: {e}")
             logger.error(f"Error generating EPUB: {e}")
+            # Try fallback to ebooklib if enabled
+            if self.ebooklib_fallback:
+                if progress_callback:
+                    progress_callback("Pandoc error, trying EbookLib fallback...")
+                return self._generate_epub_with_ebooklib_progress(
+                    markdown_file,
+                    output_dir,
+                    novel_title,
+                    css_file,
+                    metadata,
+                    progress_callback,
+                )
             return None
 
     def _run_pandoc_with_progress(
         self,
         pandoc_cmd: List[str],
         progress_callback: Optional[Callable[[str], None]] = None,
+        timeout: int = 300,
     ) -> subprocess.CompletedProcess:
         """
         Run Pandoc with progress monitoring.
@@ -205,6 +332,7 @@ class EPUBGenerator:
         Args:
             pandoc_cmd: Pandoc command to execute
             progress_callback: Optional callback for progress updates
+            timeout: Timeout in seconds for the process
 
         Returns:
             CompletedProcess result
@@ -236,14 +364,85 @@ class EPUBGenerator:
 
         # Wait for completion with timeout
         try:
-            stdout, stderr = process.communicate(timeout=300)
+            stdout, stderr = process.communicate(timeout=timeout)
             return subprocess.CompletedProcess(
                 pandoc_cmd, process.returncode, stdout, stderr
             )
         except subprocess.TimeoutExpired:
             process.kill()
             stdout, stderr = process.communicate()
-            raise subprocess.TimeoutExpired(pandoc_cmd, 300, stdout, stderr)
+            raise subprocess.TimeoutExpired(pandoc_cmd, timeout, stdout, stderr)
+
+    def _calculate_timeout(self, markdown_file: str) -> int:
+        """
+        Calculate appropriate timeout based on file size.
+
+        Args:
+            markdown_file: Path to markdown file
+
+        Returns:
+            Timeout in seconds
+        """
+        try:
+            file_size_mb = Path(markdown_file).stat().st_size / (1024 * 1024)
+
+            # Base timeout of 5 minutes
+            base_timeout = 300
+
+            # Add 2 minutes per MB for large files
+            if file_size_mb > 10:  # Files larger than 10MB
+                additional_timeout = int((file_size_mb - 10) * 120)  # 2 minutes per MB
+                timeout = base_timeout + additional_timeout
+
+                # Cap at 30 minutes for very large files
+                timeout = min(timeout, 1800)
+
+                logger.info(
+                    f"Large file detected ({file_size_mb:.1f}MB), using extended timeout"
+                )
+                return timeout
+            else:
+                return base_timeout
+
+        except Exception as e:
+            logger.warning(
+                f"Could not determine file size for timeout calculation: {e}"
+            )
+            return 300  # Default 5 minutes
+
+    def _handle_large_file_failure(self, markdown_file: str) -> None:
+        """
+        Handle failures specific to large files and provide guidance.
+
+        Args:
+            markdown_file: Path to the markdown file that failed
+        """
+        try:
+            file_size_mb = Path(markdown_file).stat().st_size / (1024 * 1024)
+
+            logger.error("=" * 60)
+            logger.error("LARGE FILE PROCESSING FAILURE")
+            logger.error("=" * 60)
+            logger.error(f"File size: {file_size_mb:.1f}MB")
+            logger.error(
+                "Pandoc was killed (return code -9), likely due to memory constraints."
+            )
+            logger.error("")
+            logger.error("POSSIBLE SOLUTIONS:")
+            logger.error("1. Try splitting the novel into smaller volumes")
+            logger.error("2. Increase system memory or swap space")
+            logger.error("3. Close other applications to free memory")
+            logger.error("4. Try processing on a machine with more RAM")
+            logger.error("")
+            logger.error(
+                "For novels with 1000+ chapters, consider splitting into volumes"
+            )
+            logger.error("of 200-500 chapters each for better EPUB compatibility.")
+            logger.error("=" * 60)
+
+        except Exception:
+            logger.error(f"Large file processing failed. File: {markdown_file}")
+            logger.error("Consider splitting large novels into smaller volumes.")
 
     def _check_pandoc(self) -> bool:
         """
@@ -290,6 +489,23 @@ class EPUBGenerator:
             "epub3",
             "--standalone",
         ]
+
+        # Add optimization options for large files
+        try:
+            file_size_mb = Path(input_file).stat().st_size / (1024 * 1024)
+            if file_size_mb > 10:  # Files larger than 10MB
+                logger.info(
+                    f"Adding optimization options for large file ({file_size_mb:.1f}MB)"
+                )
+                # Reduce memory usage for large files
+                cmd.extend(
+                    [
+                        "--resource-path",
+                        str(Path(input_file).parent),  # Optimize resource loading
+                    ]
+                )
+        except Exception as e:
+            logger.debug(f"Could not determine file size for optimization: {e}")
 
         # Add table of contents
         if self.include_toc:
@@ -479,7 +695,7 @@ class EPUBGenerator:
 
 /* Body and general styling */
 body {
-    font-family: "Georgia", "Times New Roman", serif;
+    font-family: "Bitter", serif;
     font-size: 1.1em;
     line-height: 1.6;
     margin: 0;
@@ -490,7 +706,7 @@ body {
 
 /* Headings */
 h1, h2, h3, h4, h5, h6 {
-    font-family: "Arial", "Helvetica", sans-serif;
+    font-family: "Bitter", serif;
     font-weight: bold;
     margin-top: 2em;
     margin-bottom: 1em;
@@ -584,7 +800,7 @@ blockquote {
 
 /* Code blocks (if any) */
 pre, code {
-    font-family: "Courier New", monospace;
+    font-family: "FiraCode Nerd Font Mono", "Courier New", monospace;
     background-color: #f4f4f4;
     padding: 0.2em 0.4em;
     border-radius: 3px;
@@ -758,3 +974,76 @@ hr {
             pass
 
         return None
+
+    def _generate_epub_with_ebooklib(
+        self,
+        markdown_file: str,
+        output_dir: Path,
+        novel_title: str,
+        css_file: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Optional[str]:
+        """
+        Generate EPUB using EbookLib as fallback.
+
+        Args:
+            markdown_file: Path to markdown file
+            output_dir: Directory to save EPUB file
+            novel_title: Title of the novel
+            css_file: Optional custom CSS file
+            metadata: Optional novel metadata for EPUB
+
+        Returns:
+            Path to generated EPUB file or None if failed
+        """
+        try:
+            from .ebooklib_epub_generator import EbookLibEPUBGenerator
+
+            ebooklib_generator = EbookLibEPUBGenerator(self.config, silent=self.silent)
+            return ebooklib_generator.generate_epub(
+                markdown_file, output_dir, novel_title, css_file, metadata
+            )
+        except Exception as e:
+            logger.error(f"EbookLib fallback failed: {e}")
+            return None
+
+    def _generate_epub_with_ebooklib_progress(
+        self,
+        markdown_file: str,
+        output_dir: Path,
+        novel_title: str,
+        css_file: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        progress_callback: Optional[Callable[[str], None]] = None,
+    ) -> Optional[str]:
+        """
+        Generate EPUB using EbookLib with progress tracking.
+
+        Args:
+            markdown_file: Path to markdown file
+            output_dir: Directory to save EPUB file
+            novel_title: Title of the novel
+            css_file: Optional custom CSS file
+            metadata: Optional novel metadata for EPUB
+            progress_callback: Optional callback for progress updates
+
+        Returns:
+            Path to generated EPUB file or None if failed
+        """
+        try:
+            from .ebooklib_epub_generator import EbookLibEPUBGenerator
+
+            ebooklib_generator = EbookLibEPUBGenerator(self.config, silent=self.silent)
+            return ebooklib_generator.generate_epub_with_progress(
+                markdown_file,
+                output_dir,
+                novel_title,
+                progress_callback,
+                css_file,
+                metadata,
+            )
+        except Exception as e:
+            logger.error(f"EbookLib fallback with progress failed: {e}")
+            if progress_callback:
+                progress_callback(f"EbookLib fallback failed: {e}")
+            return None

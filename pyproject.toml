@@ -9,10 +9,10 @@ description = "A modular web novel scraper with EPUB generation"
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [
-    {name = "Web Novel Scraper Team", email = "dev@example.com"}
+    {name = "wongpinter", email = "wongpinter@users.noreply.github.com"}
 ]
 maintainers = [
-    {name = "Web Novel Scraper Team", email = "dev@example.com"}
+    {name = "wongpinter", email = "wongpinter@users.noreply.github.com"}
 ]
 keywords = [
     "web-scraping",
@@ -49,6 +49,9 @@ dependencies = [
     "click>=8.0.0",
     "aiofiles>=22.0.0",
     "asyncio-throttle>=1.0.0",
+    "ebooklib>=0.18",
+    "markdown>=3.4.0",
+    "psutil>=7.0.0",
 ]
 
 [project.optional-dependencies]
@@ -78,11 +81,11 @@ test = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/username/wn-dl"
-Documentation = "https://wn-dl.readthedocs.io"
-Repository = "https://github.com/username/wn-dl"
-"Bug Tracker" = "https://github.com/username/wn-dl/issues"
-Changelog = "https://github.com/username/wn-dl/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/wongpinter/webnovel-scraper"
+Documentation = "https://github.com/wongpinter/webnovel-scraper/tree/main/docs"
+Repository = "https://github.com/wongpinter/webnovel-scraper"
+"Bug Tracker" = "https://github.com/wongpinter/webnovel-scraper/issues"
+Changelog = "https://github.com/wongpinter/webnovel-scraper/blob/main/CHANGELOG.md"
 
 [project.scripts]
 wn-dl = "wn_dl.cli:main"

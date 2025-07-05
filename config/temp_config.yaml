@@ -1,0 +1,19 @@
+epub:
+  chapter_level: 2
+  include_toc: true
+  custom_css: true
+  use_ebooklib: false # Default to pandoc if available
+  ebooklib_compression: false
+  ebooklib_validation: false
+  pandoc_args: []
+
+images:
+  download_covers: true
+  target_size: [600, 800]
+  quality: 85
+  format: "JPEG"
+
+processing:
+  max_workers: 10
+  rate_limit: 0.5
+  timeout: 30
