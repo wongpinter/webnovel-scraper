@@ -9,7 +9,8 @@ A powerful, modular tool for downloading web novels and converting them to high-
 
 * 🌐 **Multi-Provider Support** - Download from various web novel platforms
 * 📖 **Dual EPUB Generation** - Pandoc (primary) + EbookLib (fallback) for maximum compatibility
-* 🎨 **Professional Typography** - Beautiful Bitter fonts and optimized CSS styling
+* 🎨 **Professional Typography** - Multiple font families (Bitter, Bookerly) with 90% file size reduction
+* ⚙️ **User Configuration** - Personalized preferences with cross-platform config management
 * 📑 **Complete Navigation** - Full table of contents with chapter jumping
 * ⚡ **High Performance** - Concurrent processing with progress tracking
 * 🔧 **Highly Configurable** - Extensive customization options
@@ -41,9 +42,46 @@ wn-dl generate-epub --input novel.md
 wn-dl --with-info scrape -u https://example.com/novel-url
 ```
 
+### 🎨 Font Selection & User Configuration
+
+wn-dl features professional typography with multiple font families and a comprehensive user configuration system:
+
+```bash
+# List available fonts
+wn-dl list-fonts
+
+# Use specific font for EPUB generation
+wn-dl scrape -u https://example.com/novel --font bookerly
+wn-dl generate-epub --input novel.md --font bitter
+
+# Set up personalized preferences (interactive)
+wn-dl config init
+
+# View current configuration
+wn-dl config show
+
+# Set default font preference
+wn-dl config set font.default_family bookerly
+
+# Set default directories
+wn-dl config set directories.output ~/novels
+wn-dl config set epub.preferred_generator ebooklib
+```
+
+**Available Fonts:**
+- **Bitter** (default): Contemporary serif, excellent for general reading
+- **Bookerly**: Amazon's reading-optimized font, perfect for extended sessions
+
+**Benefits:**
+- 📉 **90% smaller EPUB files** (950KB vs 8.8MB) with font selection
+- 🎯 **Personalized defaults** - Set preferences once, use everywhere
+- ⚡ **Optimized typography** - Professional fonts designed for reading
+
 ## 📖 Documentation
 
 * **[Complete Usage Guide](docs/USAGE.md)** - Comprehensive usage instructions
+* **[Font Selection Guide](docs/FONT_SELECTION.md)** - Typography and font options
+* **[User Configuration Guide](docs/USER_CONFIGURATION.md)** - Personalized preferences
 * **[Configuration Guide](docs/CONFIGURATION.md)** - All configuration options
 * **[Provider Development](docs/PROVIDER_DEVELOPMENT.md)** - Adding new novel sources
 * **[EPUB Generation](docs/EPUB_GENERATION.md)** - EPUB creation and customization

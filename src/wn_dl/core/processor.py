@@ -204,7 +204,7 @@ class NovelProcessor:
                         }
 
                         # Create progress callback for EPUB generation
-                        def epub_progress_callback(message: str):
+                        def epub_progress_callback(message: str, step: int = None):
                             if self.progress_callbacks:
                                 # Update progress with EPUB generation status
                                 temp_progress = self.progress

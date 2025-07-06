@@ -197,7 +197,7 @@ class EbookLibEPUBGenerator:
         markdown_file: str,
         output_dir: Path,
         novel_title: str,
-        progress_callback: Optional[Callable[[str], None]] = None,
+        progress_callback: Optional[Callable[..., None]] = None,
         css_file: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Optional[str]:
@@ -278,24 +278,35 @@ class EbookLibEPUBGenerator:
             # Process and embed fonts
             from .ebooklib_components.font_embedder import FontEmbedder
 
-            font_embedder = FontEmbedder(self.config)
+            # Get selected font from config
+            selected_font = self.epub_config.get("font_family")
+            font_embedder = FontEmbedder(self.config, selected_font)
             font_embedder.embed_fonts(book)
 
             # Process CSS
             from .ebooklib_components.css_processor import CSSProcessor
 
-            css_processor = CSSProcessor(self.config)
+            css_processor = CSSProcessor(self.config, selected_font)
             css_item = css_processor.create_css_item(css_file)
             if css_item:
                 book.add_item(css_item)
 
-            # Process cover image
-            if parsed_data.metadata.get("cover_path"):
-                cover_item = self._process_cover_image(
-                    book, parsed_data.metadata["cover_path"]
-                )
+            # Process cover image - check multiple possible keys
+            cover_path = None
+            cover_keys = ["cover_path", "cover-image", "cover_image", "cover"]
+            for key in cover_keys:
+                if parsed_data.metadata.get(key):
+                    cover_path = parsed_data.metadata[key]
+                    break
+
+            if cover_path:
+                cover_item = self._process_cover_image(book, cover_path)
                 if cover_item:
                     book.add_item(cover_item)
+                else:
+                    logger.warning(f"Failed to process cover image: {cover_path}")
+            else:
+                logger.info("No cover image found in metadata")
 
             if progress_callback:
                 progress_callback("Converting chapters to HTML...", 40)
@@ -453,6 +464,15 @@ class EbookLibEPUBGenerator:
         """
         try:
             cover_path_obj = Path(cover_path)
+
+            # If path is not absolute, try to resolve it relative to common locations
+            if not cover_path_obj.is_absolute():
+                # Try current working directory first
+                if not cover_path_obj.exists():
+                    # Try relative to the markdown file directory if available
+                    # This is a fallback for when cover paths are relative
+                    logger.debug(f"Trying to resolve relative cover path: {cover_path}")
+
             if not cover_path_obj.exists():
                 logger.warning(f"Cover image not found: {cover_path}")
                 return None

@@ -167,7 +167,7 @@ class EPUBGenerator:
         novel_title: str,
         css_file: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        progress_callback: Optional[Callable[[str], None]] = None,
+        progress_callback: Optional[Callable[..., None]] = None,
     ) -> Optional[str]:
         """
         Generate EPUB file with progress tracking.
@@ -615,30 +615,40 @@ class EPUBGenerator:
             Path to CSS file or None if failed
         """
         try:
-            # Use the enhanced CSS template from templates directory
-            template_css_path = Path(__file__).parent.parent / "templates" / "novel.css"
+            # Get selected font from config
+            selected_font = self.epub_config.get("font_family")
 
-            if template_css_path.exists():
-                # Copy the enhanced CSS template
-                css_path = output_dir / "novel.css"
-                with open(template_css_path, "r", encoding="utf-8") as src:
-                    css_content = src.read()
+            # Generate dynamic CSS based on selected font
+            try:
+                from .css_generator import generate_css_for_font
 
-                with open(css_path, "w", encoding="utf-8") as dst:
-                    dst.write(css_content)
+                css_content = generate_css_for_font(selected_font)
+                logger.debug(f"Generated dynamic CSS for font: {selected_font}")
+            except Exception as e:
+                logger.warning(
+                    f"Error generating dynamic CSS: {e}, falling back to template"
+                )
 
-                logger.debug(f"Created enhanced CSS file from template: {css_path}")
-                return str(css_path)
-            else:
-                # Fallback to default CSS if template not found
-                css_content = self._get_default_css_content()
-                css_path = output_dir / "novel.css"
+                # Fallback to static template
+                template_css_path = (
+                    Path(__file__).parent.parent / "templates" / "novel.css"
+                )
+                if template_css_path.exists():
+                    with open(template_css_path, "r", encoding="utf-8") as src:
+                        css_content = src.read()
+                    logger.debug(f"Using static CSS template: {template_css_path}")
+                else:
+                    # Last resort fallback
+                    css_content = self._get_default_css_content()
+                    logger.warning("Using minimal fallback CSS")
 
-                with open(css_path, "w", encoding="utf-8") as f:
-                    f.write(css_content)
+            # Write CSS file
+            css_path = output_dir / "novel.css"
+            with open(css_path, "w", encoding="utf-8") as f:
+                f.write(css_content)
 
-                logger.warning(f"Template CSS not found, using fallback: {css_path}")
-                return str(css_path)
+            logger.debug(f"Created CSS file: {css_path}")
+            return str(css_path)
 
         except Exception as e:
             logger.error(f"Error creating CSS file: {e}")
@@ -646,7 +656,7 @@ class EPUBGenerator:
 
     def _copy_font_files(self, output_dir: Path) -> bool:
         """
-        Copy font files to EPUB structure for embedding.
+        Copy selected font family files to EPUB structure for embedding.
 
         Args:
             output_dir: Directory to copy fonts to
@@ -659,24 +669,38 @@ class EPUBGenerator:
             fonts_dir = output_dir / "fonts"
             fonts_dir.mkdir(exist_ok=True)
 
-            # Source fonts directory
-            template_fonts_dir = Path(__file__).parent.parent / "templates" / "fonts"
+            # Get selected font from config
+            from .font_manager import get_font_manager
 
-            if template_fonts_dir.exists():
-                # Copy all font files
-                for font_file in template_fonts_dir.glob("*.ttf"):
-                    dest_file = fonts_dir / font_file.name
-                    shutil.copy2(font_file, dest_file)
-                    logger.debug(f"Copied font file: {font_file.name}")
+            font_manager = get_font_manager()
+            selected_font = self.epub_config.get("font_family")
+            resolved_font = font_manager.resolve_font(selected_font)
+            font_family = font_manager.get_font_family(resolved_font)
 
+            if not font_family:
+                logger.warning(
+                    f"Font family not found: {resolved_font}, skipping font embedding"
+                )
+                return False
+
+            # Copy only the selected font family files
+            copied_count = 0
+            for variant in font_family.variants.values():
+                if variant.file_path.exists():
+                    dest_file = fonts_dir / variant.file_path.name
+                    shutil.copy2(variant.file_path, dest_file)
+                    logger.debug(f"Copied font file: {variant.file_path.name}")
+                    copied_count += 1
+                else:
+                    logger.warning(f"Font file not found: {variant.file_path}")
+
+            if copied_count > 0:
                 logger.info(
-                    f"Copied {len(list(template_fonts_dir.glob('*.ttf')))} font files to EPUB"
+                    f"Copied {copied_count} font files for '{font_family.display_name}' family to EPUB"
                 )
                 return True
             else:
-                logger.warning(
-                    "Template fonts directory not found, skipping font embedding"
-                )
+                logger.warning("No font files copied")
                 return False
 
         except Exception as e:
@@ -1014,7 +1038,7 @@ hr {
         novel_title: str,
         css_file: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        progress_callback: Optional[Callable[[str], None]] = None,
+        progress_callback: Optional[Callable[..., None]] = None,
     ) -> Optional[str]:
         """
         Generate EPUB using EbookLib with progress tracking.

@@ -306,6 +306,9 @@ class MarkdownParser:
         if not content:
             return ""
 
+        # Remove Pandoc-specific markup
+        content = self._remove_pandoc_markup(content)
+
         # Remove excessive whitespace
         content = re.sub(r"\n\s*\n\s*\n", "\n\n", content)
 
@@ -315,5 +318,36 @@ class MarkdownParser:
 
         # Remove leading/trailing whitespace
         content = content.strip()
+
+        return content
+
+    def _remove_pandoc_markup(self, content: str) -> str:
+        """
+        Remove Pandoc-specific markup that shouldn't appear in EbookLib EPUB.
+
+        Args:
+            content: Content with potential Pandoc markup
+
+        Returns:
+            Cleaned content without Pandoc markup
+        """
+        # Remove Pandoc div blocks: ::: {.class} and :::
+        content = re.sub(r":::\s*\{[^}]*\}\s*\n?", "", content)
+        content = re.sub(r":::\s*\n?", "", content)
+
+        # Remove \newpage commands
+        content = re.sub(r"\\\\newpage\s*\n?", "", content)
+
+        # Remove Pandoc-style page breaks
+        content = re.sub(r"\\\\pagebreak\s*\n?", "", content)
+
+        # Remove Pandoc-style line breaks
+        content = re.sub(r"\\\\\\\\\s*\n?", "\n", content)
+
+        # Remove Pandoc metadata blocks that might have leaked through
+        content = re.sub(r"^---\s*\n.*?\n---\s*\n", "", content, flags=re.MULTILINE | re.DOTALL)
+
+        # Remove empty lines that might have been left behind
+        content = re.sub(r"\n\s*\n\s*\n", "\n\n", content)
 
         return content

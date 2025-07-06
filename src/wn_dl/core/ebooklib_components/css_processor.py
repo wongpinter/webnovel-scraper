@@ -17,27 +17,52 @@ logger = logging.getLogger(__name__)
 class CSSProcessor:
     """
     Handles CSS processing and embedding for EPUB generation using ebooklib.
-    
-    Integrates the existing novel.css template and font declarations to
-    maintain the same styling as pandoc-generated EPUBs.
+
+    Integrates dynamic font selection with CSS generation to maintain
+    consistent styling across different font families.
     """
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any], selected_font: Optional[str] = None):
         """
         Initialize CSS processor with configuration.
 
         Args:
             config: CSS processing configuration
+            selected_font: Selected font family name
         """
         self.config = config
         self.epub_config = config.get("epub", {})
         self.custom_css = self.epub_config.get("custom_css", True)
         self.templates_dir = Path(__file__).parent.parent.parent / "templates"
         self.default_css_path = self.templates_dir / "novel.css"
-        
-        logger.debug(f"CSSProcessor initialized, default CSS: {self.default_css_path}")
 
-    def create_css_item(self, custom_css_file: Optional[str] = None) -> Optional[epub.EpubItem]:
+        # Resolve font selection
+        self.selected_font = self._resolve_font_selection(selected_font)
+
+        logger.debug(f"CSSProcessor initialized, default CSS: {self.default_css_path}")
+        logger.debug(f"Selected font: {self.selected_font}")
+
+    def _resolve_font_selection(self, requested_font: Optional[str]) -> str:
+        """Resolve font selection with fallback logic."""
+        from ..font_manager import get_font_manager
+
+        font_manager = get_font_manager()
+
+        # Priority: requested_font > config > default
+        if requested_font:
+            return font_manager.resolve_font(requested_font)
+
+        # Check config for font preference
+        config_font = self.epub_config.get("font_family")
+        if config_font:
+            return font_manager.resolve_font(config_font)
+
+        # Use system default
+        return font_manager.resolve_font(None)
+
+    def create_css_item(
+        self, custom_css_file: Optional[str] = None
+    ) -> Optional[epub.EpubItem]:
         """
         Create CSS item for EPUB book.
 
@@ -50,7 +75,7 @@ class CSSProcessor:
         try:
             # Determine which CSS to use
             css_content = self._get_css_content(custom_css_file)
-            
+
             if not css_content:
                 logger.error("No CSS content available")
                 return None
@@ -90,22 +115,35 @@ class CSSProcessor:
             custom_path = Path(custom_css_file)
             if custom_path.exists():
                 try:
-                    with open(custom_path, 'r', encoding='utf-8') as f:
+                    with open(custom_path, "r", encoding="utf-8") as f:
                         content = f.read()
                     logger.info(f"Using custom CSS file: {custom_css_file}")
                     return content
                 except Exception as e:
                     logger.warning(f"Error reading custom CSS file: {e}")
 
-        # Fall back to default CSS template
-        if self.custom_css and self.default_css_path.exists():
+        # Fall back to dynamic CSS generation based on selected font
+        if self.custom_css:
             try:
-                with open(self.default_css_path, 'r', encoding='utf-8') as f:
-                    content = f.read()
-                logger.info(f"Using default CSS template: {self.default_css_path}")
+                from ..css_generator import generate_css_for_font
+
+                content = generate_css_for_font(self.selected_font)
+                logger.info(f"Using dynamic CSS for font: {self.selected_font}")
                 return content
             except Exception as e:
-                logger.error(f"Error reading default CSS template: {e}")
+                logger.error(f"Error generating dynamic CSS: {e}")
+
+                # Fallback to static template
+                if self.default_css_path.exists():
+                    try:
+                        with open(self.default_css_path, "r", encoding="utf-8") as f:
+                            content = f.read()
+                        logger.info(
+                            f"Using default CSS template: {self.default_css_path}"
+                        )
+                        return content
+                    except Exception as e2:
+                        logger.error(f"Error reading default CSS template: {e2}")
 
         # Return minimal CSS if nothing else works
         logger.warning("Using minimal fallback CSS")
@@ -120,6 +158,7 @@ class CSSProcessor:
         """
         try:
             from .font_embedder import FontEmbedder
+
             font_embedder = FontEmbedder(self.config)
             return font_embedder.get_font_css_declarations()
         except Exception as e:
@@ -186,18 +225,15 @@ p.first-paragraph {
         """
         # Remove any @import statements (not supported in EPUB)
         import re
-        css_content = re.sub(r'@import[^;]+;', '', css_content)
-        
+
+        css_content = re.sub(r"@import[^;]+;", "", css_content)
+
         # Remove any external URL references
-        css_content = re.sub(r'url\(["\']?https?://[^)]+\)', '', css_content)
-        
+        css_content = re.sub(r'url\(["\']?https?://[^)]+\)', "", css_content)
+
         # Ensure font paths are relative
-        css_content = re.sub(
-            r'url\(["\']?/?fonts/',
-            'url("fonts/',
-            css_content
-        )
-        
+        css_content = re.sub(r'url\(["\']?/?fonts/', 'url("fonts/', css_content)
+
         return css_content
 
     def validate_css(self, css_content: str) -> bool:
@@ -216,18 +252,18 @@ p.first-paragraph {
                 return False
 
             # Check for balanced braces
-            open_braces = css_content.count('{')
-            close_braces = css_content.count('}')
-            
+            open_braces = css_content.count("{")
+            close_braces = css_content.count("}")
+
             if open_braces != close_braces:
                 logger.warning("CSS has unbalanced braces")
                 return False
 
             # Check for problematic patterns
             problematic_patterns = [
-                r'@import\s+url\(',  # External imports
-                r'javascript:',       # JavaScript URLs
-                r'expression\(',      # IE expressions
+                r"@import\s+url\(",  # External imports
+                r"javascript:",  # JavaScript URLs
+                r"expression\(",  # IE expressions
             ]
 
             for pattern in problematic_patterns:

@@ -30,8 +30,10 @@ from rich.text import Text
 from wn_dl import __version__
 from wn_dl.config import get_config
 from wn_dl.core.epub_generator import EPUBGenerator
+from wn_dl.core.font_manager import get_font_manager
 from wn_dl.core.models import ScrapingProgress
 from wn_dl.core.processor import NovelProcessor
+from wn_dl.core.user_config import get_user_config_manager, get_user_preferences
 from wn_dl.providers import list_providers, list_supported_domains
 
 console = Console()
@@ -108,6 +110,14 @@ def cli(ctx, with_info: bool, config: Optional[str]):
 
     setup_rich_logging(console, verbose, quiet)
 
+    # Load user preferences
+    try:
+        user_preferences = get_user_preferences()
+        ctx.obj["user_preferences"] = user_preferences
+    except Exception as e:
+        logger.warning(f"Could not load user preferences: {e}")
+        ctx.obj["user_preferences"] = None
+
     # Store configuration in context
     ctx.obj["verbose"] = verbose
     ctx.obj["quiet"] = quiet
@@ -125,9 +135,9 @@ def cli(ctx, with_info: bool, config: Optional[str]):
 @click.option(
     "--output",
     "-o",
-    help="Output directory for generated files",
-    default="./output",
-    show_default=True,
+    help="Output directory for generated files (uses user preference if not specified)",
+    default=None,
+    show_default=False,
 )
 @click.option(
     "--format",
@@ -163,6 +173,11 @@ def cli(ctx, with_info: bool, config: Optional[str]):
     is_flag=True,
     help="Skip cover image download",
 )
+@click.option(
+    "--font",
+    help="Font family to use for EPUB generation (use 'wn-dl list-fonts' to see available fonts)",
+    default=None,
+)
 @click.pass_context
 def scrape(
     ctx,
@@ -173,11 +188,20 @@ def scrape(
     max_workers: Optional[int],
     rate_limit: Optional[float],
     no_cover: bool,
+    font: Optional[str],
 ) -> None:
     """Scrape a novel from the given URL."""
     asyncio.run(
         _scrape_async(
-            ctx, url, output, output_format, provider, max_workers, rate_limit, no_cover
+            ctx,
+            url,
+            output,
+            output_format,
+            provider,
+            max_workers,
+            rate_limit,
+            no_cover,
+            font,
         )
     )
 
@@ -185,19 +209,36 @@ def scrape(
 async def _scrape_async(
     ctx,
     url: str,
-    output: str,
+    output: Optional[str],
     output_format: str,
     provider: Optional[str],
     max_workers: Optional[int],
     rate_limit: Optional[float],
     no_cover: bool,
+    font: Optional[str],
 ) -> None:
     """Async implementation of scrape command."""
     verbose = ctx.obj.get("verbose", False)
     quiet = ctx.obj.get("quiet", False)
     config_file = ctx.obj.get("config")
+    user_preferences = ctx.obj.get("user_preferences")
 
     try:
+        # Apply user preferences as defaults
+        if output is None and user_preferences and user_preferences.output_directory:
+            output = user_preferences.output_directory
+        elif output is None:
+            output = "./output"
+
+        if max_workers is None and user_preferences:
+            max_workers = user_preferences.max_workers
+
+        if rate_limit is None and user_preferences:
+            rate_limit = user_preferences.rate_limit
+
+        if font is None and user_preferences:
+            font = user_preferences.font_family
+
         # Load configuration
         config = get_config(config_file)
 
@@ -211,6 +252,19 @@ async def _scrape_async(
 
         # For scrape command, automatically use EbookLib for EPUB generation
         config.setdefault("epub", {})["use_ebooklib"] = True
+
+        # Handle font selection
+        if font:
+            from wn_dl.core.font_manager import validate_font_selection
+
+            is_valid, message = validate_font_selection(font)
+            if not is_valid:
+                console.print(f"[yellow]Warning: {message}[/yellow]")
+                console.print("[yellow]Using default font instead.[/yellow]")
+            else:
+                config.setdefault("epub", {})["font_family"] = font
+                if not quiet:
+                    console.print(f"[green]Using font:[/green] {font}")
 
         # Determine output formats
         if output_format == "both":
@@ -367,9 +421,9 @@ async def _scrape_async(
     "--output",
     "-o",
     "output_dir",
-    help="Output directory for EPUB file",
-    default="./",
-    show_default=True,
+    help="Output directory for EPUB file (uses user preference if not specified)",
+    default=None,
+    show_default=False,
     type=click.Path(path_type=Path),
 )
 @click.option(
@@ -428,11 +482,16 @@ async def _scrape_async(
     is_flag=True,
     help="Silent mode - show only progress bar and success message",
 )
+@click.option(
+    "--font",
+    help="Font family to use for EPUB generation (use 'wn-dl list-fonts' to see available fonts)",
+    default=None,
+)
 @click.pass_context
 def generate_epub(
     ctx,
     input_file: Path,
-    output_dir: Path,
+    output_dir: Optional[Path],
     title: Optional[str],
     author: Optional[str],
     description: Optional[str],
@@ -443,13 +502,32 @@ def generate_epub(
     use_ebooklib: bool,
     no_fallback: bool,
     silent: bool,
+    font: Optional[str],
 ) -> None:
     """Generate EPUB from existing markdown file."""
     verbose = ctx.obj.get("verbose", False)
     quiet = ctx.obj.get("quiet", False)
     config_file = ctx.obj.get("config")
+    user_preferences = ctx.obj.get("user_preferences")
 
     try:
+        # Apply user preferences as defaults
+        if (
+            output_dir is None
+            and user_preferences
+            and user_preferences.output_directory
+        ):
+            output_dir = Path(user_preferences.output_directory)
+        elif output_dir is None:
+            output_dir = Path("./")
+
+        if font is None and user_preferences:
+            font = user_preferences.font_family
+
+        if not use_ebooklib and user_preferences:
+            # Use user's preferred generator if not explicitly specified
+            use_ebooklib = user_preferences.preferred_generator == "ebooklib"
+
         # Load configuration
         config = get_config(config_file)
 
@@ -462,6 +540,19 @@ def generate_epub(
             epub_config["use_ebooklib"] = True
         if no_fallback:
             epub_config["ebooklib_fallback"] = False
+
+        # Handle font selection
+        if font:
+            from wn_dl.core.font_manager import validate_font_selection
+
+            is_valid, message = validate_font_selection(font)
+            if not is_valid:
+                console.print(f"[yellow]Warning: {message}[/yellow]")
+                console.print("[yellow]Using default font instead.[/yellow]")
+            else:
+                epub_config["font_family"] = font
+                if not quiet and not silent:
+                    console.print(f"[green]Using font:[/green] {font}")
 
         # Create EPUB generator
         epub_generator = EPUBGenerator(config, silent=silent)
@@ -588,14 +679,18 @@ def generate_epub(
         )
 
         if result:
-            epub_path = output_dir / result
+            # result is already a full path from the generator
+            epub_path = Path(result) if isinstance(result, str) else result
             if not quiet and not silent:
                 console.print(
                     f"[green]✅ EPUB generated successfully:[/green] {epub_path}"
                 )
-                console.print(
-                    f"[green]File size:[/green] {epub_path.stat().st_size:,} bytes"
-                )
+                if epub_path.exists():
+                    console.print(
+                        f"[green]File size:[/green] {epub_path.stat().st_size:,} bytes"
+                    )
+                else:
+                    console.print("[yellow]Warning: EPUB file path may be incorrect[/yellow]")
         else:
             if not silent:
                 console.print("[red]❌ Failed to generate EPUB[/red]")
@@ -739,6 +834,403 @@ def providers():
         console.print(table)
     else:
         console.print("[yellow]No providers registered[/yellow]")
+
+
+@cli.command("list-fonts")
+def list_fonts():
+    """List available fonts for EPUB generation."""
+    try:
+        font_manager = get_font_manager()
+        available_fonts = font_manager.get_available_fonts()
+
+        if not available_fonts:
+            console.print("[yellow]No fonts available[/yellow]")
+            return
+
+        console.print("[bold blue]Available Fonts for EPUB Generation[/bold blue]\n")
+
+        # Create table for font information
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("Font Name", style="cyan", no_wrap=True)
+        table.add_column("Display Name", style="green")
+        table.add_column("Status", style="yellow")
+        table.add_column("Variants", style="blue")
+
+        for font_name in available_fonts:
+            font_info = font_manager.get_font_info(font_name)
+            if font_info:
+                status = "✅ Complete" if font_info["is_complete"] else "⚠️ Incomplete"
+                variants = ", ".join(font_info["variants"])
+
+                # Highlight default font
+                display_name = font_info["display_name"]
+                if font_name == font_manager.get_default_font():
+                    display_name = f"{display_name} [bold](default)[/bold]"
+
+                table.add_row(font_name, display_name, status, variants)
+
+        console.print(table)
+
+        # Show usage examples
+        console.print("\n[bold green]Usage Examples:[/bold green]")
+        console.print("  wn-dl scrape -u URL --font bookerly")
+        console.print("  wn-dl generate-epub --input novel.md --font bitter")
+
+        # Show incomplete fonts warning
+        incomplete_fonts = [
+            font
+            for font in available_fonts
+            if not font_manager.get_font_info(font)["is_complete"]
+        ]
+        if incomplete_fonts:
+            console.print(
+                f"\n[yellow]Note: Incomplete fonts ({', '.join(incomplete_fonts)}) may not work properly for EPUB generation.[/yellow]"
+            )
+
+    except Exception as e:
+        console.print(f"[red]Error listing fonts: {e}[/red]")
+
+
+@cli.group()
+def config():
+    """Manage user configuration and preferences."""
+    pass
+
+
+@config.command("show")
+def config_show():
+    """Display current user configuration."""
+    try:
+        user_config_manager = get_user_config_manager()
+        config_file = user_config_manager.get_config_file_path()
+
+        if not config_file or not config_file.exists():
+            console.print("[yellow]No user configuration file found.[/yellow]")
+            console.print("Run 'wn-dl config init' to create one.")
+            return
+
+        console.print(f"[bold blue]User Configuration[/bold blue] ({config_file})\n")
+
+        # Load and display configuration
+        user_config = user_config_manager.load_user_config()
+        preferences = user_config_manager.get_preferences()
+
+        # Create table for preferences
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("Setting", style="cyan", no_wrap=True)
+        table.add_column("Value", style="green")
+        table.add_column("Description", style="blue")
+
+        # Font preferences
+        table.add_row(
+            "font.default_family",
+            preferences.font_family,
+            "Default font for EPUB generation",
+        )
+        table.add_row(
+            "font.fallback_family",
+            preferences.font_fallback,
+            "Fallback font if default unavailable",
+        )
+
+        # Logging preferences
+        table.add_row("logging.level", preferences.log_level, "Logging verbosity level")
+        table.add_row(
+            "logging.file",
+            str(preferences.log_file) if preferences.log_file else "console",
+            "Log output destination",
+        )
+
+        # Directory preferences
+        table.add_row(
+            "directories.output",
+            preferences.output_directory or "current",
+            "Default output directory",
+        )
+        table.add_row(
+            "directories.input",
+            preferences.input_directory or "current",
+            "Default input directory",
+        )
+
+        # EPUB preferences
+        table.add_row(
+            "epub.preferred_generator",
+            preferences.preferred_generator,
+            "Preferred EPUB generator",
+        )
+        table.add_row(
+            "epub.fallback_enabled",
+            str(preferences.fallback_enabled),
+            "Enable generator fallback",
+        )
+        table.add_row(
+            "epub.include_toc",
+            str(preferences.include_toc),
+            "Include table of contents",
+        )
+
+        # Processing preferences
+        table.add_row(
+            "processing.max_workers",
+            str(preferences.max_workers),
+            "Maximum concurrent workers",
+        )
+        table.add_row(
+            "processing.rate_limit", str(preferences.rate_limit), "Requests per second"
+        )
+        table.add_row(
+            "processing.timeout", str(preferences.timeout), "Request timeout (seconds)"
+        )
+
+        console.print(table)
+
+    except Exception as e:
+        console.print(f"[red]Error displaying configuration: {e}[/red]")
+
+
+@config.command("set")
+@click.argument("key")
+@click.argument("value")
+def config_set(key: str, value: str):
+    """Set a configuration value."""
+    try:
+        user_config_manager = get_user_config_manager()
+
+        # Convert string value to appropriate type
+        converted_value = _convert_config_value(value)
+
+        # Validate the key
+        if not _validate_config_key(key):
+            console.print(f"[red]Invalid configuration key: {key}[/red]")
+            console.print("Use 'wn-dl config show' to see available settings.")
+            return
+
+        # Set the preference
+        success = user_config_manager.set_preference(key, converted_value)
+
+        if success:
+            console.print(f"[green]✅ Set {key} = {converted_value}[/green]")
+        else:
+            console.print(f"[red]Failed to set {key}[/red]")
+
+    except Exception as e:
+        console.print(f"[red]Error setting configuration: {e}[/red]")
+
+
+@config.command("reset")
+@click.option("--confirm", is_flag=True, help="Skip confirmation prompt")
+def config_reset(confirm: bool):
+    """Reset configuration to defaults."""
+    try:
+        if not confirm:
+            response = click.confirm(
+                "This will reset all user preferences to defaults. Continue?"
+            )
+            if not response:
+                console.print("Configuration reset cancelled.")
+                return
+
+        user_config_manager = get_user_config_manager()
+        success = user_config_manager.reset_to_defaults()
+
+        if success:
+            console.print("[green]✅ Configuration reset to defaults[/green]")
+        else:
+            console.print("[red]Failed to reset configuration[/red]")
+
+    except Exception as e:
+        console.print(f"[red]Error resetting configuration: {e}[/red]")
+
+
+@config.command("init")
+@click.option("--force", is_flag=True, help="Overwrite existing configuration")
+def config_init(force: bool):
+    """Initialize user configuration with interactive setup."""
+    try:
+        user_config_manager = get_user_config_manager()
+        config_file = user_config_manager.get_config_file_path()
+
+        # Check if config already exists
+        if config_file and config_file.exists() and not force:
+            console.print(
+                f"[yellow]Configuration file already exists: {config_file}[/yellow]"
+            )
+            console.print(
+                "Use --force to overwrite or 'wn-dl config set' to modify settings."
+            )
+            return
+
+        console.print("[bold blue]🔧 wn-dl Configuration Setup[/bold blue]\n")
+        console.print("Let's set up your preferences. Press Enter to use defaults.\n")
+
+        # Interactive setup
+        preferences = {}
+
+        # Font preferences
+        console.print("[bold]Font Preferences[/bold]")
+        font_manager = get_font_manager()
+        available_fonts = font_manager.get_available_fonts()
+        console.print(f"Available fonts: {', '.join(available_fonts)}")
+
+        font_family = click.prompt(
+            "Default font family",
+            default="bitter",
+            type=click.Choice(available_fonts, case_sensitive=False),
+        )
+        preferences["font"] = {
+            "default_family": font_family,
+            "fallback_family": "bitter",
+        }
+
+        # Logging preferences
+        console.print("\n[bold]Logging Preferences[/bold]")
+        log_level = click.prompt(
+            "Log level",
+            default="WARNING",
+            type=click.Choice(
+                ["DEBUG", "INFO", "WARNING", "ERROR"], case_sensitive=False
+            ),
+        )
+        preferences["logging"] = {"level": log_level}
+
+        # Directory preferences
+        console.print("\n[bold]Directory Preferences[/bold]")
+        output_dir = click.prompt(
+            "Default output directory (empty for current)",
+            default="",
+            show_default=False,
+        )
+        if output_dir:
+            preferences["directories"] = {"output": output_dir, "auto_create": True}
+
+        # EPUB preferences
+        console.print("\n[bold]EPUB Generator Preferences[/bold]")
+        generator = click.prompt(
+            "Preferred EPUB generator",
+            default="pandoc",
+            type=click.Choice(["pandoc", "ebooklib"], case_sensitive=False),
+        )
+        preferences["epub"] = {
+            "preferred_generator": generator,
+            "fallback_enabled": True,
+            "include_toc": True,
+        }
+
+        # Save configuration
+        config_data = {"preferences": preferences}
+        success = user_config_manager.save_user_config(config_data, create_backup=False)
+
+        if success:
+            config_file = user_config_manager.get_config_file_path()
+            console.print(f"\n[green]✅ Configuration saved to: {config_file}[/green]")
+            console.print("Use 'wn-dl config show' to view your settings.")
+            console.print("Use 'wn-dl config set <key> <value>' to modify settings.")
+        else:
+            console.print("\n[red]Failed to save configuration[/red]")
+
+    except Exception as e:
+        console.print(f"[red]Error initializing configuration: {e}[/red]")
+
+
+@config.command("validate")
+def config_validate():
+    """Validate current configuration."""
+    try:
+        user_config_manager = get_user_config_manager()
+        config_file = user_config_manager.get_config_file_path()
+
+        if not config_file or not config_file.exists():
+            console.print("[yellow]No user configuration file found.[/yellow]")
+            return
+
+        console.print(
+            f"[bold blue]Validating Configuration[/bold blue] ({config_file})\n"
+        )
+
+        # Load configuration
+        user_config = user_config_manager.load_user_config()
+        preferences = user_config_manager.get_preferences()
+
+        issues = []
+
+        # Validate font
+        font_manager = get_font_manager()
+        if not font_manager.is_font_available(preferences.font_family):
+            issues.append(f"Font '{preferences.font_family}' is not available")
+
+        # Validate directories
+        if preferences.output_directory:
+            output_path = Path(preferences.output_directory).expanduser()
+            if not output_path.exists() and not preferences.auto_create_dirs:
+                issues.append(f"Output directory does not exist: {output_path}")
+
+        # Validate log level
+        valid_levels = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+        if preferences.log_level not in valid_levels:
+            issues.append(f"Invalid log level: {preferences.log_level}")
+
+        # Validate generator
+        if preferences.preferred_generator not in ["pandoc", "ebooklib"]:
+            issues.append(f"Invalid EPUB generator: {preferences.preferred_generator}")
+
+        # Display results
+        if issues:
+            console.print("[red]❌ Configuration has issues:[/red]")
+            for issue in issues:
+                console.print(f"  • {issue}")
+        else:
+            console.print("[green]✅ Configuration is valid[/green]")
+
+    except Exception as e:
+        console.print(f"[red]Error validating configuration: {e}[/red]")
+
+
+def _convert_config_value(value: str) -> Any:
+    """Convert string value to appropriate type."""
+    # Boolean values
+    if value.lower() in ("true", "yes", "1", "on"):
+        return True
+    elif value.lower() in ("false", "no", "0", "off"):
+        return False
+
+    # Numeric values
+    try:
+        if "." in value:
+            return float(value)
+        else:
+            return int(value)
+    except ValueError:
+        pass
+
+    # String value
+    return value
+
+
+def _validate_config_key(key: str) -> bool:
+    """Validate configuration key."""
+    valid_keys = {
+        "font.default_family",
+        "font.fallback_family",
+        "logging.level",
+        "logging.format",
+        "logging.file",
+        "directories.output",
+        "directories.input",
+        "directories.working",
+        "directories.auto_create",
+        "epub.preferred_generator",
+        "epub.fallback_enabled",
+        "epub.include_toc",
+        "epub.compression",
+        "processing.max_workers",
+        "processing.rate_limit",
+        "processing.timeout",
+        "images.download_covers",
+        "images.quality",
+        "images.format",
+    }
+    return key in valid_keys
 
 
 @cli.command()

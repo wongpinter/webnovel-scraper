@@ -7,6 +7,11 @@ epub:
   ebooklib_validation: false
   pandoc_args: []
 
+  # Font configuration
+  font_family: "bitter" # Default font family (bitter, bookerly, etc.)
+  # Available fonts: bitter (default), bookerly
+  # Use 'wn-dl list-fonts' to see all available fonts
+
 images:
   download_covers: true
   target_size: [600, 800]
@@ -17,3 +22,8 @@ processing:
   max_workers: 10
   rate_limit: 0.5
   timeout: 30
+
+logging:
+  level: "WARNING" # Silent by default, use --with-info for verbose
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: null

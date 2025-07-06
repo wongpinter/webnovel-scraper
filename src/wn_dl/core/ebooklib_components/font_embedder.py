@@ -1,15 +1,17 @@
 """
 Font embedder for EbookLib EPUB generator.
 
-This module handles embedding of custom fonts (Bitter and FiraCode) from the
-templates/fonts directory into EPUB files using ebooklib.
+This module handles embedding of custom fonts from the templates/fonts directory
+into EPUB files using ebooklib. Supports dynamic font selection.
 """
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from ebooklib import epub
+
+from ..font_manager import get_font_manager
 
 logger = logging.getLogger(__name__)
 
@@ -18,26 +20,46 @@ class FontEmbedder:
     """
     Handles font embedding for EPUB generation using ebooklib.
 
-    Embeds Bitter and FiraCode fonts from the templates/fonts directory
-    to maintain the same typography as the pandoc-generated EPUBs.
+    Supports dynamic font selection and embeds the selected font family
+    from the templates/fonts directory.
     """
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any], selected_font: Optional[str] = None):
         """
         Initialize font embedder with configuration.
 
         Args:
             config: Font embedding configuration
+            selected_font: Name of the font family to embed (defaults to config or system default)
         """
         self.config = config
         self.templates_dir = Path(__file__).parent.parent.parent / "templates"
         self.fonts_dir = self.templates_dir / "fonts"
+        self.font_manager = get_font_manager()
+
+        # Resolve font selection
+        self.selected_font = self._resolve_font_selection(selected_font)
 
         logger.debug(f"FontEmbedder initialized, fonts directory: {self.fonts_dir}")
+        logger.debug(f"Selected font: {self.selected_font}")
+
+    def _resolve_font_selection(self, requested_font: Optional[str]) -> str:
+        """Resolve font selection with fallback logic."""
+        # Priority: requested_font > config > default
+        if requested_font:
+            return self.font_manager.resolve_font(requested_font)
+
+        # Check config for font preference
+        config_font = self.config.get("font_family")
+        if config_font:
+            return self.font_manager.resolve_font(config_font)
+
+        # Use system default
+        return self.font_manager.resolve_font(None)
 
     def embed_fonts(self, book: epub.EpubBook) -> List[epub.EpubItem]:
         """
-        Embed all available fonts into the EPUB book.
+        Embed selected font family into the EPUB book.
 
         Args:
             book: EPUB book object to add fonts to
@@ -51,15 +73,26 @@ class FontEmbedder:
             logger.warning(f"Fonts directory not found: {self.fonts_dir}")
             return embedded_fonts
 
-        # Get only Bitter font files (exclude monospace fonts like FiraCode)
-        font_files = [f for f in self.fonts_dir.glob("*.ttf") if "Bitter" in f.name]
+        # Get font family information
+        font_family = self.font_manager.get_font_family(self.selected_font)
+        if not font_family:
+            logger.error(f"Font family not found: {self.selected_font}")
+            return embedded_fonts
+
+        # Get font files for the selected family
+        font_files = []
+        for variant in font_family.variants.values():
+            if variant.file_path.exists():
+                font_files.append(variant.file_path)
+            else:
+                logger.warning(f"Font file not found: {variant.file_path}")
 
         if not font_files:
-            logger.warning("No Bitter font files found in fonts directory")
+            logger.warning(f"No font files found for family: {self.selected_font}")
             return embedded_fonts
 
         logger.info(
-            f"Embedding {len(font_files)} Bitter font files (excluding monospace fonts)"
+            f"Embedding {len(font_files)} font files for '{font_family.display_name}' family"
         )
 
         for font_file in font_files:
@@ -69,8 +102,27 @@ class FontEmbedder:
                 embedded_fonts.append(font_item)
                 logger.debug(f"Embedded font: {font_file.name}")
 
-        logger.info(f"Successfully embedded {len(embedded_fonts)} fonts")
+        logger.info(
+            f"Successfully embedded {len(embedded_fonts)} fonts for '{font_family.display_name}'"
+        )
         return embedded_fonts
+
+    def get_selected_font_info(self) -> Dict[str, Any]:
+        """Get information about the selected font family."""
+        font_family = self.font_manager.get_font_family(self.selected_font)
+        if font_family:
+            return {
+                "name": font_family.name,
+                "display_name": font_family.display_name,
+                "variants": font_family.available_variants,
+                "is_complete": font_family.is_complete,
+            }
+        return {
+            "name": self.selected_font,
+            "display_name": self.selected_font.title(),
+            "variants": [],
+            "is_complete": False,
+        }
 
     def _create_font_item(self, font_file: Path) -> epub.EpubItem:
         """
