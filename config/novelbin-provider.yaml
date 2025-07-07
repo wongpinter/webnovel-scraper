@@ -133,12 +133,12 @@ chapter_discovery:
 
 # Chapter downloading settings (conservative for NovelBin)
 chapter_downloading:
-  max_concurrent: 3 # Very low concurrency to avoid overwhelming server
+  max_concurrent: 4 # Very low concurrency to avoid overwhelming server
   chunk_size: 10 # Small chunks to reduce memory usage and server load
   retry_failed: true # Retry failed chapter downloads
   max_retries: 5 # More retries for reliability
   delay_between_chunks: 3 # Longer delay between chunks (seconds)
-  delay_between_requests: 2 # Additional delay between individual requests
+  delay_between_requests: 1 # Additional delay between individual requests
   respect_rate_limit: true # Strictly follow rate limiting
 
 # Error handling

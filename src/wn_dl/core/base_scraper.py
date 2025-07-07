@@ -625,10 +625,12 @@ class BaseNovelScraper(ABC):
                 # Clean up the extracted title
                 extracted_title = re.sub(r"\s+", " ", extracted_title)
                 extracted_title = extracted_title.strip(".,!?")
-                logger.debug(
-                    f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
-                )
-                return f"Chapter {chapter_num} - {extracted_title}"
+                # Don't extract if it's just the chapter number again
+                if extracted_title.lower() != f"chapter {chapter_num}".lower():
+                    logger.debug(
+                        f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
+                    )
+                    return f"Chapter {chapter_num} - {extracted_title}"
 
         # Pattern 2: "Chapter XXX: Title"
         pattern2 = rf"Chapter\s+{re.escape(chapter_num)}\s*:\s*(.+?)(?:\n|$)"
@@ -638,10 +640,12 @@ class BaseNovelScraper(ABC):
             if extracted_title and len(extracted_title) > 1:
                 extracted_title = re.sub(r"\s+", " ", extracted_title)
                 extracted_title = extracted_title.strip(".,!?")
-                logger.debug(
-                    f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num}: {extracted_title}'"
-                )
-                return f"Chapter {chapter_num}: {extracted_title}"
+                # Don't extract if it's just the chapter number again
+                if extracted_title.lower() != f"chapter {chapter_num}".lower():
+                    logger.debug(
+                        f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num}: {extracted_title}'"
+                    )
+                    return f"Chapter {chapter_num}: {extracted_title}"
 
         # Pattern 3: "XXX – Title" or "XXX - Title" (just number)
         pattern3 = rf"^{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)"
@@ -651,37 +655,98 @@ class BaseNovelScraper(ABC):
             if extracted_title and len(extracted_title) > 1:
                 extracted_title = re.sub(r"\s+", " ", extracted_title)
                 extracted_title = extracted_title.strip(".,!?")
-                logger.debug(
-                    f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
-                )
-                return f"Chapter {chapter_num} - {extracted_title}"
+                # Don't extract if it's just the chapter number again
+                if extracted_title.lower() != f"chapter {chapter_num}".lower():
+                    logger.debug(
+                        f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
+                    )
+                    return f"Chapter {chapter_num} - {extracted_title}"
 
-        # Pattern 4: Look for any line that starts with a title-like pattern in first paragraph
+        # Pattern 4: Look for actual title lines (very strict criteria)
         first_paragraph = paragraphs[0] if paragraphs else ""
         lines = first_paragraph.split("\n")
 
-        for line in lines[:3]:  # Check first 3 lines of first paragraph
+        for line in lines[:2]:  # Check only first 2 lines of first paragraph
             line = line.strip()
             if not line:
                 continue
 
-            # Skip if line is too short or looks like regular content
-            if len(line) < 5 or len(line) > 100:
+            # Must be reasonable title length (not too short, not too long)
+            if len(line) < 3 or len(line) > 60:
                 continue
 
-            # Skip if line contains common content indicators
-            if any(
-                indicator in line.lower()
-                for indicator in ["haa", "the", "and", "was", "were", "is", "are"]
-            ):
+            # Skip if line contains narrative indicators (verbs, articles, pronouns)
+            narrative_indicators = [
+                "he ",
+                "she ",
+                "they ",
+                "it ",
+                "was ",
+                "were ",
+                "is ",
+                "are ",
+                "had ",
+                "have ",
+                "has ",
+                "said ",
+                "asked ",
+                "replied ",
+                "thought ",
+                "looked ",
+                "walked ",
+                "came ",
+                "went ",
+                "approached ",
+                "noticed ",
+                "clicked ",
+                "moved ",
+                "turned ",
+                "felt ",
+                "saw ",
+                "heard ",
+                "the ",
+                "and ",
+                "but ",
+                "or ",
+                "so ",
+                "then ",
+                "now ",
+                "when ",
+                "where ",
+                "how ",
+                ".",
+                "!",
+                "?",
+                ",",  # Sentences typically end with punctuation
+            ]
+
+            line_lower = line.lower()
+            if any(indicator in line_lower for indicator in narrative_indicators):
                 continue
 
-            # Check if line looks like a title (contains parentheses, numbers, or title-case words)
-            if re.search(r"\([^)]+\)|\d+|[A-Z][a-z]+\s+[A-Z][a-z]+", line):
-                logger.debug(
-                    f"Enhanced title from content line: '{current_title}' -> 'Chapter {chapter_num} - {line}'"
-                )
-                return f"Chapter {chapter_num} - {line}"
+            # Must look like a title: short phrases, proper nouns, or special formatting
+            title_indicators = [
+                # Contains parentheses with content (often used in titles)
+                r"\([^)]+\)",
+                # Contains arrows or special symbols (→, ←, etc.)
+                r"[→←↑↓]",
+                # Contains em-dashes or special dashes
+                r"[–—]",
+                # All caps words (often used in titles)
+                r"\b[A-Z]{2,}\b",
+                # Title case pattern (multiple capitalized words)
+                r"^[A-Z][a-z]*(?:\s+[A-Z][a-z]*){1,}$",
+                # Contains numbers in a title-like way
+                r"^\w+\s+\d+$|^\d+\s+\w+$",
+            ]
+
+            if any(re.search(pattern, line) for pattern in title_indicators):
+                # Don't extract if it's just "Chapter X" again
+                if line.lower() != f"chapter {chapter_num}".lower():
+                    logger.debug(
+                        f"Enhanced title from content line: '{current_title}' -> 'Chapter {chapter_num} - {line}'"
+                    )
+                    return f"Chapter {chapter_num} - {line}"
 
         # No better title found, return original
         return current_title
