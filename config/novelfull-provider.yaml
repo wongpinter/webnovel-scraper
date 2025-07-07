@@ -107,6 +107,10 @@ content_processing:
     - type: "remove_ad_paragraphs"
     - type: "fix_invalid_characters"
 
+  # Content-based title extraction
+  enhance_titles_from_content: true # Extract better titles from chapter content
+  title_search_paragraphs: 3 # Number of paragraphs to search for titles
+
 # Rate limiting
 rate_limiting:
   requests_per_minute: 30

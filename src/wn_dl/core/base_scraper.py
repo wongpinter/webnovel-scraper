@@ -532,6 +532,160 @@ class BaseNovelScraper(ABC):
         except Exception:
             return False
 
+    def _is_valid_chapter_url(self, url: str) -> bool:
+        """
+        Validate if a URL is a valid chapter URL and not an error page.
+
+        Args:
+            url: Chapter URL to validate
+
+        Returns:
+            True if URL appears to be a valid chapter, False if it looks like an error page
+        """
+        if not url:
+            return False
+
+        # Check for common error indicators in URLs
+        error_indicators = [
+            "404",
+            "error",
+            "not-found",
+            "access-denied",
+            "forbidden",
+            "unavailable",
+            "missing",
+            "invalid",
+        ]
+
+        url_lower = url.lower()
+        for indicator in error_indicators:
+            if indicator in url_lower:
+                logger.debug(f"Filtering out error page URL: {url}")
+                return False
+
+        return True
+
+    def _extract_title_from_content(
+        self, content: str, current_title: str, chapter_number: Optional[int] = None
+    ) -> str:
+        """
+        Extract a better chapter title from content when the current title is just "Chapter X".
+
+        Searches the first few paragraphs for patterns like:
+        - "Chapter 447 – Wicked Heart Granny (6)"
+        - "Chapter 123: The Beginning of the End"
+        - "447 - The Final Battle"
+
+        Args:
+            content: Chapter content text
+            current_title: Current chapter title (e.g., "Chapter 447")
+            chapter_number: Chapter number if available
+
+        Returns:
+            Enhanced title if found, otherwise returns current_title
+        """
+        if not content or not current_title:
+            return current_title
+
+        # Check if feature is enabled in configuration
+        content_config = self.config.get("content_cleaning", {}).get(
+            "text_processing", {}
+        )
+        if not content_config:
+            # Try alternative config structure for NovelFull
+            content_config = self.config.get("content_processing", {})
+
+        if not content_config.get("enhance_titles_from_content", True):
+            return current_title
+
+        import re
+
+        # Only enhance titles that are just "Chapter X" format
+        if not re.match(r"^Chapter\s+\d+$", current_title, re.IGNORECASE):
+            return current_title
+
+        # Extract chapter number from current title
+        chapter_num_match = re.search(r"Chapter\s+(\d+)", current_title, re.IGNORECASE)
+        if not chapter_num_match:
+            return current_title
+
+        chapter_num = chapter_num_match.group(1)
+
+        # Get configured number of paragraphs to search for better titles
+        search_paragraphs = content_config.get("title_search_paragraphs", 3)
+        paragraphs = content.split("\n\n")[:search_paragraphs]
+        content_to_search = "\n\n".join(paragraphs)
+
+        # Pattern 1: "Chapter XXX – Title" or "Chapter XXX - Title"
+        pattern1 = rf"Chapter\s+{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)"
+        match1 = re.search(pattern1, content_to_search, re.IGNORECASE | re.MULTILINE)
+        if match1:
+            extracted_title = match1.group(1).strip()
+            if extracted_title and len(extracted_title) > 1:
+                # Clean up the extracted title
+                extracted_title = re.sub(r"\s+", " ", extracted_title)
+                extracted_title = extracted_title.strip(".,!?")
+                logger.debug(
+                    f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
+                )
+                return f"Chapter {chapter_num} - {extracted_title}"
+
+        # Pattern 2: "Chapter XXX: Title"
+        pattern2 = rf"Chapter\s+{re.escape(chapter_num)}\s*:\s*(.+?)(?:\n|$)"
+        match2 = re.search(pattern2, content_to_search, re.IGNORECASE | re.MULTILINE)
+        if match2:
+            extracted_title = match2.group(1).strip()
+            if extracted_title and len(extracted_title) > 1:
+                extracted_title = re.sub(r"\s+", " ", extracted_title)
+                extracted_title = extracted_title.strip(".,!?")
+                logger.debug(
+                    f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num}: {extracted_title}'"
+                )
+                return f"Chapter {chapter_num}: {extracted_title}"
+
+        # Pattern 3: "XXX – Title" or "XXX - Title" (just number)
+        pattern3 = rf"^{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)"
+        match3 = re.search(pattern3, content_to_search, re.MULTILINE)
+        if match3:
+            extracted_title = match3.group(1).strip()
+            if extracted_title and len(extracted_title) > 1:
+                extracted_title = re.sub(r"\s+", " ", extracted_title)
+                extracted_title = extracted_title.strip(".,!?")
+                logger.debug(
+                    f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
+                )
+                return f"Chapter {chapter_num} - {extracted_title}"
+
+        # Pattern 4: Look for any line that starts with a title-like pattern in first paragraph
+        first_paragraph = paragraphs[0] if paragraphs else ""
+        lines = first_paragraph.split("\n")
+
+        for line in lines[:3]:  # Check first 3 lines of first paragraph
+            line = line.strip()
+            if not line:
+                continue
+
+            # Skip if line is too short or looks like regular content
+            if len(line) < 5 or len(line) > 100:
+                continue
+
+            # Skip if line contains common content indicators
+            if any(
+                indicator in line.lower()
+                for indicator in ["haa", "the", "and", "was", "were", "is", "are"]
+            ):
+                continue
+
+            # Check if line looks like a title (contains parentheses, numbers, or title-case words)
+            if re.search(r"\([^)]+\)|\d+|[A-Z][a-z]+\s+[A-Z][a-z]+", line):
+                logger.debug(
+                    f"Enhanced title from content line: '{current_title}' -> 'Chapter {chapter_num} - {line}'"
+                )
+                return f"Chapter {chapter_num} - {line}"
+
+        # No better title found, return original
+        return current_title
+
     # Abstract methods that must be implemented by subclasses
 
     @abstractmethod

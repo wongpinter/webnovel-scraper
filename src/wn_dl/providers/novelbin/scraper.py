@@ -180,6 +180,10 @@ class NovelBinScraper(BaseNovelScraper):
                     if not chapter_url.startswith("http"):
                         chapter_url = urljoin(self.base_url, chapter_url)
 
+                    # Validate chapter URL (filter out error pages)
+                    if not self._is_valid_chapter_url(chapter_url):
+                        continue
+
                     # Extract chapter number
                     chapter_number = self._extract_chapter_number(
                         chapter_title, chapter_url
@@ -238,6 +242,10 @@ class NovelBinScraper(BaseNovelScraper):
                         # Make URL absolute
                         if not chapter_url.startswith("http"):
                             chapter_url = urljoin(self.base_url, chapter_url)
+
+                        # Validate chapter URL (filter out error pages)
+                        if not self._is_valid_chapter_url(chapter_url):
+                            continue
 
                         # Extract chapter number
                         chapter_number = self._extract_chapter_number(
@@ -314,6 +322,14 @@ class NovelBinScraper(BaseNovelScraper):
 
             # Extract chapter number
             chapter_number = self._extract_chapter_number(title, chapter_url)
+
+            # Try to enhance title from content if it's just "Chapter X"
+            enhanced_title = self._extract_title_from_content(
+                content, title, chapter_number
+            )
+            if enhanced_title != title:
+                logger.info(f"Enhanced chapter title: '{title}' -> '{enhanced_title}'")
+                title = enhanced_title
 
             # Create chapter data
             chapter_data = ChapterData(

@@ -610,6 +610,10 @@ class NovelBuddyScraper(BaseNovelScraper):
                 )
                 chapter_url = urljoin(base_url, chapter_url)
 
+            # Validate chapter URL (filter out error pages)
+            if not self._is_valid_chapter_url(chapter_url):
+                return None
+
             # Extract chapter title - try specific selector first, then fallback
             title_elem = link_elem.select_one(".chapter-title")
             if not title_elem:
@@ -664,6 +668,10 @@ class NovelBuddyScraper(BaseNovelScraper):
                     "base_url", "https://novelbuddy.com"
                 )
                 chapter_url = urljoin(base_url, chapter_url)
+
+            # Validate chapter URL (filter out error pages)
+            if not self._is_valid_chapter_url(chapter_url):
+                return None
 
             # Extract chapter title
             chapter_title = (
@@ -767,6 +775,16 @@ class NovelBuddyScraper(BaseNovelScraper):
 
             # Extract chapter number from title or URL
             chapter_number = self._extract_chapter_number(chapter_title, chapter_url)
+
+            # Try to enhance title from content if it's just "Chapter X"
+            enhanced_title = self._extract_title_from_content(
+                cleaned_content, chapter_title, chapter_number
+            )
+            if enhanced_title != chapter_title:
+                logger.info(
+                    f"Enhanced chapter title: '{chapter_title}' -> '{enhanced_title}'"
+                )
+                chapter_title = enhanced_title
 
             # Create ChapterData object
             chapter_data = ChapterData(

@@ -104,6 +104,10 @@ content_cleaning:
     convert_html_entities: true
     remove_extra_spaces: true
 
+    # Content-based title extraction
+    enhance_titles_from_content: true # Extract better titles from chapter content
+    title_search_paragraphs: 3 # Number of paragraphs to search for titles
+
 # Cover image processing
 cover_processing:
   enabled: true

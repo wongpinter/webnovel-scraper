@@ -92,11 +92,22 @@ class NovelFullScraper(BaseNovelScraper):
                 logger.error(f"No content found: {chapter_url}")
                 return None
 
+            # Extract chapter number
+            chapter_number = self._extract_chapter_number(title, chapter_url)
+
+            # Try to enhance title from content if it's just "Chapter X"
+            enhanced_title = self._extract_title_from_content(
+                content, title or "Untitled Chapter", chapter_number
+            )
+            if enhanced_title != title:
+                logger.info(f"Enhanced chapter title: '{title}' -> '{enhanced_title}'")
+                title = enhanced_title
+
             chapter_data = ChapterData(
                 title=title or "Untitled Chapter",
                 content=content,
                 url=chapter_url,
-                chapter_number=self._extract_chapter_number(title, chapter_url),
+                chapter_number=chapter_number,
                 is_cleaned=True,
             )
 
@@ -736,6 +747,10 @@ class NovelFullScraper(BaseNovelScraper):
                     if not chapter_url.startswith("http"):
                         chapter_url = urljoin(self.base_url, chapter_url)
 
+                    # Validate chapter URL (filter out error pages)
+                    if not self._is_valid_chapter_url(chapter_url):
+                        continue
+
                     # Extract chapter number
                     chapter_number = self._extract_chapter_number(
                         chapter_title, chapter_url
@@ -846,6 +861,10 @@ class NovelFullScraper(BaseNovelScraper):
                     # Make URL absolute
                     if not chapter_url.startswith("http"):
                         chapter_url = urljoin(self.base_url, chapter_url)
+
+                    # Validate chapter URL (filter out error pages)
+                    if not self._is_valid_chapter_url(chapter_url):
+                        continue
 
                     # Extract chapter number
                     chapter_number = self._extract_chapter_number(

@@ -209,6 +209,37 @@ def _clean_chapter_title(self, title: str, novel_title: str) -> str:
     return title or "Untitled Chapter"
 ```
 
+### Content-Based Title Enhancement
+
+The scraper can automatically enhance chapter titles by extracting better titles from the chapter content. This is useful when the scraped title is just "Chapter X" but the content contains a more descriptive title.
+
+**How it works:**
+1. Detects when title is just "Chapter X" format
+2. Searches first few paragraphs for better title patterns
+3. Extracts and formats the enhanced title
+
+**Supported patterns:**
+- `Chapter 447 – Wicked Heart Granny (6)` → `Chapter 447 - Wicked Heart Granny (6)`
+- `Chapter 123: The Beginning of the End` → `Chapter 123: The Beginning of the End`
+- `447 - The Final Battle` → `Chapter 447 - The Final Battle`
+
+**Usage in provider:**
+```python
+# After extracting content and before creating ChapterData
+enhanced_title = self._extract_title_from_content(content, title, chapter_number)
+if enhanced_title != title:
+    logger.info(f"Enhanced chapter title: '{title}' -> '{enhanced_title}'")
+    title = enhanced_title
+```
+
+**Configuration:**
+```yaml
+content_cleaning:
+  text_processing:
+    enhance_titles_from_content: true  # Enable/disable feature
+    title_search_paragraphs: 3         # Number of paragraphs to search
+```
+
 ### Error Handling
 ```python
 async def _make_request_with_retry(self, url: str, max_retries: int = 3):

@@ -111,6 +111,10 @@ content_cleaning:
     preserve_paragraph_breaks: true
     convert_html_entities: true
     remove_extra_spaces: true
+
+    # Content-based title extraction
+    enhance_titles_from_content: true # Extract better titles from chapter content
+    title_search_paragraphs: 3 # Number of paragraphs to search for titles
     remove_html_tags: true # Important for NovelBuddy to avoid EPUB issues
 
 # Cover image processing
