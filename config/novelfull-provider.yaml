@@ -10,13 +10,13 @@ provider:
 selectors:
   # Novel metadata selectors
   title: "h3.title"
-  author: ".info div:contains('Author:') a"
+  author: ".info div:-soup-contains('Author:') a"
   description: ".desc-text"
   cover_image: ".book img"
-  genres: ".info div:contains('Genre:') a"
-  alternative_names: ".info div:contains('Alternative names:')"
-  source: ".info div:contains('Source:')"
-  status: ".info div:contains('Status:') a"
+  genres: ".info div:-soup-contains('Genre:') a"
+  alternative_names: ".info div:-soup-contains('Alternative names:')"
+  source: ".info div:-soup-contains('Source:')"
+  status: ".info div:-soup-contains('Status:') a"
   rating: "#rateVal"
   rating_count: ".rate .small strong span:last-child"
   rating_score: ".rate .small strong span:first-child"

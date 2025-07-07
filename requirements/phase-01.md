@@ -1272,7 +1272,7 @@ PROVIDER_CONFIG = {
         "description": ".desc-text[itemprop='description']",
         "cover_image": "meta[property='og:image']",
         "tags": ".tag-container a",
-        "status": ".info-meta li:contains('Status:') a",
+        "status": ".info-meta li:-soup-contains('Status:') a",
         "chapter_list": "#list-chapter ul.list-chapter li a",
         "chapter_content": "#chr-content",
         "chapter_title": "a.chr-title"

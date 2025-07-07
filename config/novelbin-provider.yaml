@@ -18,7 +18,7 @@ selectors:
   status: ".info-meta a[href*='/sort/']"
   rating: "[itemprop='ratingValue']"
   rating_count: "[itemprop='reviewCount']"
-  alternative_names: ".info-meta li:contains('Alternative names:')"
+  alternative_names: ".info-meta li:-soup-contains('Alternative names:')"
 
   # Chapter discovery selectors
   chapter_list: "#list-chapter ul.list-chapter li a"

@@ -134,7 +134,7 @@ class NovelFullScraper(BaseNovelScraper):
 
         # Fallback selectors
         fallback_selectors = [
-            ".info div:contains('Author:') a",
+            ".info div:-soup-contains('Author:') a",
             ".author",
             "meta[name='author']",
         ]
@@ -191,7 +191,7 @@ class NovelFullScraper(BaseNovelScraper):
         # Fallback: try to extract from breadcrumb or other locations
         if not genres:
             fallback_selectors = [
-                ".info div:contains('Genre:') a",
+                ".info div:-soup-contains('Genre:') a",
                 ".genre a",
                 ".breadcrumb a[href*='/genre/']",
             ]
