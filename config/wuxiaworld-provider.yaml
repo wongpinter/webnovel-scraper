@@ -60,6 +60,9 @@ request:
 
 # Content cleaning configuration
 content_cleaning:
+  # Use markdownify for better HTML to markdown conversion
+  use_markdownify: true
+
   # Selectors for elements to remove
   remove_selectors:
     - "script" # JavaScript code

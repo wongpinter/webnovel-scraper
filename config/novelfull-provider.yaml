@@ -72,6 +72,9 @@ chapter_downloading:
 
 # Content processing settings
 content_processing:
+  # Use markdownify for better HTML to markdown conversion
+  use_markdownify: true
+
   remove_selectors:
     - ".ads"
     - ".advertisement"

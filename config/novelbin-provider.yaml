@@ -54,6 +54,9 @@ request:
 
 # Content cleaning configuration
 content_cleaning:
+  # Use markdownify for better HTML to markdown conversion
+  use_markdownify: true
+
   # Selectors for elements to remove
   remove_selectors:
     - "div[id^='pf-']" # Advertisement containers
@@ -190,11 +193,14 @@ error_handling:
     forbidden_patterns: # Patterns that indicate invalid content
       [
         "404.*not.*found",
-        "page.*not.*found",
+        "page\\s+not\\s+found",  # More specific: "page not found" with whitespace
+        "this\\s+page.*not.*found",  # More specific: "this page ... not found"
         "chapter.*not.*available",
         "content.*unavailable",
         "access.*denied",
         "subscription.*required",
+        "error.*404",
+        "not\\s+found.*error",
       ]
 
   # Content extraction strategies

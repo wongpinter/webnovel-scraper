@@ -52,6 +52,7 @@ dependencies = [
     "ebooklib>=0.18",
     "markdown>=3.4.0",
     "psutil>=7.0.0",
+    "markdownify>=0.11.6",
 ]
 
 [project.optional-dependencies]

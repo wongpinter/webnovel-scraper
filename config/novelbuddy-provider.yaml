@@ -62,6 +62,9 @@ request:
 
 # Content cleaning configuration
 content_cleaning:
+  # Use markdownify for better HTML to markdown conversion
+  use_markdownify: true
+
   # Selectors for elements to remove
   remove_selectors:
     - "script" # JavaScript code
@@ -145,14 +148,14 @@ chapter_discovery:
     - "/novel/{novel_slug}/chapter-{number}/"
     - "/novel/{novel_slug}/chapter-{number}-{title}/"
 
-# Chapter downloading settings (very conservative for AJAX-heavy site)
+# Chapter downloading settings (optimized for faster scraping while maintaining stability)
 chapter_downloading:
-  max_concurrent: 25 # Very conservative concurrency for server stability
-  chunk_size: 10 # Small chunks to reduce server load
+  max_concurrent: 35 # Increased concurrency for faster scraping (below NovelFull's 40)
+  chunk_size: 20 # Larger chunks for better throughput (below NovelFull's 60)
   retry_failed: true # Retry failed chapter downloads
   max_retries: 5 # More retries for reliability
-  delay_between_chunks: 2 # Longer delay between chunks (seconds)
-  delay_between_requests: 0.8 # Additional delay between individual requests
+  delay_between_chunks: 1.5 # Reduced delay between chunks (seconds)
+  delay_between_requests: 0.5 # Reduced delay between individual requests
   respect_rate_limit: true # Strictly follow rate limiting
 
 # Error handling

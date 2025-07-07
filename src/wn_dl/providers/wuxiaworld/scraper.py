@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
+from markdownify import markdownify as md
 
 from ...core.base_scraper import BaseNovelScraper
 from ...core.models import ChapterData, NovelMetadata, NovelStatus
@@ -364,7 +365,7 @@ class WuxiaworldScraper(BaseNovelScraper):
                 chapter_title = "Untitled Chapter"
 
             # Extract chapter content
-            chapter_content = self._extract_chapter_content(soup)
+            chapter_content = self._extract_chapter_content(soup, chapter_title)
             if not chapter_content:
                 logger.error(f"Could not extract chapter content from: {chapter_url}")
                 return None
@@ -403,7 +404,7 @@ class WuxiaworldScraper(BaseNovelScraper):
         if title_element:
             title = title_element.get_text(strip=True)
             if title:
-                return title
+                return self._clean_chapter_title(title)
 
         # Try fallback selectors
         for fallback_selector in fallback_selectors.get("chapter_title", []):
@@ -414,11 +415,148 @@ class WuxiaworldScraper(BaseNovelScraper):
                     logger.debug(
                         f"Used fallback selector for title: {fallback_selector}"
                     )
-                    return title
+                    return self._clean_chapter_title(title)
 
         return None
 
-    def _extract_chapter_content(self, soup: BeautifulSoup) -> Optional[str]:
+    def _clean_chapter_title(self, title: str) -> str:
+        """
+        Clean chapter title by removing unwanted parts and formatting.
+        Also handles number-only titles by adding "Chapter" prefix.
+
+        Args:
+            title: Raw chapter title from HTML
+
+        Returns:
+            Cleaned chapter title
+        """
+        if not title:
+            return "Untitled Chapter"
+
+        import re
+
+        # Strip whitespace and normalize
+        title = title.strip()
+        if not title:
+            return "Untitled Chapter"
+
+        # Remove novel name prefix patterns
+        # Pattern 1: "Novel Name-Chapter X: Title" or "Novel Name - Chapter X: Title"
+        pattern1 = r"^.+?[-–]\s*(Chapter\s+\d+.*?)$"
+        match = re.match(pattern1, title, re.IGNORECASE)
+        if match:
+            cleaned_title = match.group(1).strip()
+            logger.debug(
+                f"Cleaned chapter title (pattern 1): '{title}' -> '{cleaned_title}'"
+            )
+            title = cleaned_title
+
+        # Pattern 2: "Novel Name: Chapter X" or "Novel Name | Chapter X"
+        pattern2 = r"^.+?[:|]\s*(Chapter\s+\d+.*?)$"
+        match = re.match(pattern2, title, re.IGNORECASE)
+        if match:
+            cleaned_title = match.group(1).strip()
+            logger.debug(
+                f"Cleaned chapter title (pattern 2): '{title}' -> '{cleaned_title}'"
+            )
+            title = cleaned_title
+
+        # Pattern 3: Remove common prefixes like "Read", "Online", etc.
+        prefixes_to_remove = [
+            r"^Read\s+",
+            r"^Online\s+",
+            r"^Free\s+",
+            r"^Latest\s+",
+        ]
+        for prefix_pattern in prefixes_to_remove:
+            if re.match(prefix_pattern, title, re.IGNORECASE):
+                title = re.sub(prefix_pattern, "", title, flags=re.IGNORECASE).strip()
+                logger.debug(f"Removed prefix: {prefix_pattern}")
+
+        # Clean up extra whitespace and special characters
+        title = re.sub(r"\s+", " ", title)  # Multiple spaces to single space
+        title = re.sub(
+            r"^\W+|\W+$", "", title
+        )  # Remove leading/trailing non-word chars
+
+        # Check if title is number-only and add "Chapter" prefix
+        if re.match(r"^\d+$", title):
+            title = f"Chapter {title}"
+            logger.debug(f"Added 'Chapter' prefix to number-only title: {title}")
+
+        # Ensure title is not empty after cleaning
+        if not title or title.isspace():
+            title = "Untitled Chapter"
+
+        return title
+
+    def _remove_duplicate_chapter_title(self, content: str, chapter_title: str) -> str:
+        """
+        Remove duplicate chapter title from content if it appears at the beginning.
+
+        Args:
+            content: Chapter content text
+            chapter_title: Chapter title to remove if duplicated
+
+        Returns:
+            Content with duplicate title removed
+        """
+        if not content or not chapter_title:
+            return content
+
+        import re
+
+        # Split content into lines
+        lines = content.split("\n")
+        if not lines:
+            return content
+
+        # Check first few lines for chapter title duplicates
+        lines_to_check = min(5, len(lines))  # Check first 5 lines
+
+        for i in range(lines_to_check):
+            line = lines[i].strip()
+            if not line:
+                continue
+
+            # Check for exact match (case insensitive)
+            if line.lower() == chapter_title.lower():
+                logger.debug(f"Removed duplicate chapter title from content: {line}")
+                lines[i] = ""
+                continue
+
+            # Check for chapter title with common prefixes
+            prefixed_patterns = [
+                rf"^Chapter\s*:?\s*{re.escape(chapter_title)}",
+                rf"^Ch\s*:?\s*{re.escape(chapter_title)}",
+                rf"^{re.escape(chapter_title)}\s*$",
+            ]
+
+            for pattern in prefixed_patterns:
+                if re.match(pattern, line, re.IGNORECASE):
+                    logger.debug(f"Removed prefixed duplicate chapter title: {line}")
+                    lines[i] = ""
+                    break
+
+            # Check if line contains chapter title as substring (for partial matches)
+            if (
+                chapter_title.lower() in line.lower()
+                and len(line) < len(chapter_title) * 2
+            ):
+                # Only remove if line is not much longer than title (avoid removing content)
+                logger.debug(f"Removed partial duplicate chapter title: {line}")
+                lines[i] = ""
+
+        # Rejoin lines and clean up extra newlines
+        result = "\n".join(lines)
+        result = re.sub(r"\n\s*\n\s*\n", "\n\n", result)  # Remove excessive newlines
+        result = result.strip()
+
+        return result
+
+    def _extract_chapter_content(
+        self, soup: BeautifulSoup, chapter_title: str = None
+    ) -> Optional[str]:
         """Extract and clean chapter content from the page."""
         selectors = self.config.get("selectors", {})
         fallback_selectors = self.config.get("error_handling", {}).get(
@@ -472,8 +610,14 @@ class WuxiaworldScraper(BaseNovelScraper):
             for element in content_element.select(selector):
                 element.decompose()
 
-        # Extract text content
-        content_text = content_element.get_text(separator="\n", strip=True)
+        # Use markdownify for better HTML to markdown conversion if enabled
+        use_markdownify = cleaning_config.get("use_markdownify", True)
+
+        if use_markdownify:
+            content_text = self._convert_html_to_markdown(content_element)
+        else:
+            # Fallback to original text extraction
+            content_text = content_element.get_text(separator="\n", strip=True)
 
         # Remove any remaining HTML tags that might be embedded as text
         content_text = self._remove_html_tags(content_text)
@@ -485,8 +629,14 @@ class WuxiaworldScraper(BaseNovelScraper):
             content_text = html.unescape(content_text)
 
         if text_processing.get("normalize_whitespace", True):
-            # Normalize whitespace
-            content_text = re.sub(r"\s+", " ", content_text)
+            # Normalize whitespace within lines only, preserve line breaks
+            lines = content_text.split("\n")
+            normalized_lines = []
+            for line in lines:
+                # Only normalize spaces/tabs within each line, not newlines
+                normalized_line = re.sub(r"[ \t]+", " ", line)
+                normalized_lines.append(normalized_line)
+            content_text = "\n".join(normalized_lines)
 
         if text_processing.get("remove_empty_lines", True):
             # Remove empty lines
@@ -501,6 +651,12 @@ class WuxiaworldScraper(BaseNovelScraper):
         if text_processing.get("remove_extra_spaces", True):
             # Remove extra spaces
             content_text = re.sub(r" +", " ", content_text)
+
+        # Remove duplicate chapter title from content if present
+        if chapter_title:
+            content_text = self._remove_duplicate_chapter_title(
+                content_text, chapter_title
+            )
 
         return content_text.strip()
 
@@ -805,3 +961,99 @@ class WuxiaworldScraper(BaseNovelScraper):
 
         logger.debug("Could not extract rating count")
         return None
+
+    def _convert_html_to_markdown(self, content_elem) -> str:
+        """
+        Convert HTML content to markdown using markdownify for better formatting.
+
+        Args:
+            content_elem: BeautifulSoup element containing HTML content
+
+        Returns:
+            Markdown-formatted text content
+        """
+        if not content_elem:
+            return ""
+
+        try:
+            # Get the HTML content as string
+            html_content = str(content_elem)
+
+            # Configure markdownify options for novel content
+            markdown_content = md(
+                html_content,
+                # Convert headings
+                heading_style="ATX",  # Use # style headings
+                # Handle emphasis
+                emphasis_mark="*",  # Use * for emphasis instead of _
+                strong_mark="**",  # Use ** for strong instead of __
+                # Strip unwanted tags but keep content
+                strip=["script", "style", "meta", "link", "noscript"],
+                # Wrap width for better readability
+                wrap=True,
+                wrap_width=80,
+                # Remove extra whitespace
+                escape_misc=False,
+                # Handle line breaks properly
+                newline_exit_br=True,
+                # Don't escape markdown characters in novel text
+                escape_asterisks=False,
+                escape_underscores=False,
+            )
+
+            # Post-process the markdown content
+            markdown_content = self._post_process_markdown(markdown_content)
+
+            return markdown_content.strip()
+
+        except Exception as e:
+            logger.warning(
+                f"Error converting HTML to markdown, falling back to text extraction: {e}"
+            )
+            # Fallback to original method
+            return content_elem.get_text(separator="\n", strip=True)
+
+    def _post_process_markdown(self, markdown_content: str) -> str:
+        """
+        Post-process markdown content to clean up formatting issues.
+
+        Args:
+            markdown_content: Raw markdown content from markdownify
+
+        Returns:
+            Cleaned markdown content
+        """
+        import re
+
+        # Remove excessive newlines (more than 2 consecutive)
+        markdown_content = re.sub(r"\n{3,}", "\n\n", markdown_content)
+
+        # Clean up spacing around paragraphs
+        markdown_content = re.sub(r"\n\s+\n", "\n\n", markdown_content)
+
+        # Remove markdown artifacts that might interfere with novel text
+        # Remove empty emphasis marks
+        markdown_content = re.sub(r"\*\*\s*\*\*", "", markdown_content)
+        markdown_content = re.sub(r"\*\s*\*", "", markdown_content)
+
+        # Clean up line breaks within paragraphs
+        lines = markdown_content.split("\n")
+        cleaned_lines = []
+
+        for line in lines:
+            line = line.strip()
+            if line:
+                # Remove extra spaces
+                line = re.sub(r"\s+", " ", line)
+                cleaned_lines.append(line)
+            else:
+                # Preserve empty lines for paragraph breaks
+                cleaned_lines.append("")
+
+        # Join lines back together
+        result = "\n".join(cleaned_lines)
+
+        # Ensure proper paragraph spacing
+        result = re.sub(r"\n\n+", "\n\n", result)
+
+        return result

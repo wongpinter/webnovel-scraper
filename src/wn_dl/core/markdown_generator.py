@@ -467,8 +467,16 @@ class MarkdownGenerator:
             cleaned_title = self._clean_chapter_title(chapter.title, chapter_num)
             anchor = self._create_unique_anchor(cleaned_title, chapter_num)
 
-            # For TOC, always use "Chapter X - Title" format for clarity
-            toc_title = f"Chapter {chapter_num} - {cleaned_title}"
+            # For TOC, use appropriate format based on cleaned title
+            if cleaned_title.lower().startswith("chapter"):
+                # Title already has "Chapter" prefix, use as-is
+                toc_title = cleaned_title
+            elif cleaned_title.isdigit():
+                # Title is just a number, format as "Chapter X"
+                toc_title = f"Chapter {cleaned_title}"
+            else:
+                # Title has content, format as "Chapter X - Title"
+                toc_title = f"Chapter {chapter_num} - {cleaned_title}"
             parts.append(f"{i + 1}. [{toc_title}](#{anchor})")
 
         parts.append("")
@@ -603,10 +611,10 @@ class MarkdownGenerator:
             if extracted_title and len(extracted_title) > 1:
                 return extracted_title
 
-        # Pattern 4: Just "Chapter X" with no title
+        # Pattern 4: Just "Chapter X" with no title - return as-is since it's already properly formatted
         pattern4 = r"^Chapter\s+\d+\s*$"
         if re.match(pattern4, cleaned, re.IGNORECASE):
-            return str(chapter_num)
+            return cleaned
 
         # Pattern 5: "X - Title" (number dash title)
         pattern5 = r"^\d+\s*-\s*(.+)$"

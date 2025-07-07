@@ -730,12 +730,12 @@ body {
 
 /* Headings */
 h1, h2, h3, h4, h5, h6 {
-    font-family: "Bitter", serif;
+    font-family: "Georgia", "Times New Roman", serif;
     font-weight: bold;
     margin-top: 2em;
     margin-bottom: 1em;
     text-align: center;
-    color: #2c3e50;
+    color: #1a1a1a;
 }
 
 h1 {

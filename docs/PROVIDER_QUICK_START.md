@@ -130,24 +130,69 @@ class CircuitBreakerProvider(BaseNovelScraper):
 
 ## 🔧 Common Patterns
 
-### Content Cleaning
+### Markdownify Integration
+
+The `markdownify` library provides superior HTML to markdown conversion compared to simple text extraction. It preserves formatting, handles emphasis properly, and generates cleaner markdown content. **This feature is now available for all providers** (NovelBuddy, Wuxiaworld, NovelBin, and NovelFull).
+
+**Benefits:**
+- Better paragraph structure preservation
+- Proper handling of emphasis (bold, italic)
+- Cleaner markdown output for EPUB generation
+- Configurable conversion options
+- Fallback to text extraction on errors
+- Consistent behavior across all providers
+
+**Configuration:**
+```yaml
+# config/provider.yaml
+content_cleaning:
+  use_markdownify: true  # Enable markdownify conversion
+```
+
+### Content Cleaning with Markdownify
 ```python
-def _clean_chapter_content(self, content: str) -> str:
+def _clean_chapter_content(self, content_elem) -> str:
+    # Use markdownify for better HTML to markdown conversion
+    use_markdownify = self.config.get("content_cleaning", {}).get("use_markdownify", True)
+
+    if use_markdownify:
+        content = self._convert_html_to_markdown(content_elem)
+    else:
+        # Fallback to text extraction
+        content = content_elem.get_text(separator="\n", strip=True)
+
     # Remove ads
     ad_patterns = [
         r'Visit.*?for.*?chapters',
         r'\[Advertisement\].*?\[/Advertisement\]'
     ]
-    
+
     for pattern in ad_patterns:
         content = re.sub(pattern, '', content, flags=re.IGNORECASE | re.DOTALL)
-    
-    # Preserve paragraphs
-    content = content.replace("\n\n", "PARAGRAPH_BREAK_PLACEHOLDER")
-    content = re.sub(r'\s+', ' ', content)
-    content = content.replace("PARAGRAPH_BREAK_PLACEHOLDER", "\n\n")
-    
+
     return content.strip()
+
+def _convert_html_to_markdown(self, content_elem) -> str:
+    """Convert HTML to markdown using markdownify for better formatting."""
+    from markdownify import markdownify as md
+
+    html_content = str(content_elem)
+
+    markdown_content = md(
+        html_content,
+        heading_style="ATX",
+        emphasis_mark="*",
+        strong_mark="**",
+        strip=["script", "style", "meta", "link", "noscript"],
+        wrap=True,
+        wrap_width=80,
+        escape_misc=False,
+        newline_exit_br=True,
+        escape_asterisks=False,
+        escape_underscores=False
+    )
+
+    return self._post_process_markdown(markdown_content)
 ```
 
 ### Title Cleaning
