@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
+from pytest import MarkDecorator
 
 logger = logging.getLogger(__name__)
 
@@ -281,12 +282,13 @@ def create_safe_directory(path: Path) -> bool:
         return False
 
 
-def sanitize_markdown_content(content: str) -> str:
+def sanitize_markdown_content(content: str, preserve_title_chars: bool = False) -> str:
     """
     Sanitize content for safe markdown usage by escaping special characters.
 
     Args:
         content: Raw content that may contain markdown-breaking characters
+        preserve_title_chars: If True, preserve common title characters like ()[]!? (useful for titles)
 
     Returns:
         Sanitized content safe for markdown
@@ -302,20 +304,26 @@ def sanitize_markdown_content(content: str) -> str:
         "_": "\\_",  # Underscore
         "{": "\\{",  # Curly braces
         "}": "\\}",
-        "[": "\\[",  # Square brackets
-        "]": "\\]",
-        "(": "\\(",  # Parentheses
-        ")": "\\)",
         "#": "\\#",  # Hash
         "+": "\\+",  # Plus
         "-": "\\-",  # Minus (only at start of line)
         ".": "\\.",  # Dot (only when followed by space at start of line)
-        "!": "\\!",  # Exclamation mark
         "|": "\\|",  # Pipe
         "<": "&lt;",  # Less than
         ">": "&gt;",  # Greater than
         "&": "&amp;",  # Ampersand
     }
+
+    # Conditionally add title characters to escaping
+    if not preserve_title_chars:
+        markdown_special_chars["("] = "\\("  # Parentheses
+        markdown_special_chars[")"] = "\\)"
+        markdown_special_chars["["] = "\\["  # Square brackets
+        markdown_special_chars["]"] = "\\]"
+        markdown_special_chars["!"] = "\\!"  # Exclamation mark
+        markdown_special_chars["?"] = "\\?"  # Question mark
+        markdown_special_chars["-"] = "\\-"  # Hyphen
+        markdown_special_chars["."] = "\\."  # Dot
 
     # Apply escaping
     for char, escaped in markdown_special_chars.items():

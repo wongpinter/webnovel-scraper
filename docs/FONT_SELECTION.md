@@ -13,8 +13,14 @@ wn-dl supports multiple font families for EPUB generation, allowing you to custo
 ### Bookerly
 - **Type**: Amazon's exclusive reading font
 - **Optimized for**: Fast reading with excellent character recognition
-- **Variants**: Regular, Bold, Italic, Bold Italic  
+- **Variants**: Regular, Bold, Italic, Bold Italic
 - **Best for**: Extended reading sessions, e-reader compatibility
+
+### Literata
+- **Type**: Contemporary serif typeface designed for long-form reading
+- **Optimized for**: Digital reading, excellent legibility at various sizes
+- **Variants**: Regular, Bold, Italic, Bold Italic
+- **Best for**: Academic texts, literary works, professional documents
 
 ## Quick Start
 
@@ -30,6 +36,9 @@ wn-dl scrape -u https://example.com/novel --font bookerly
 
 # Use Bitter font (default)
 wn-dl scrape -u https://example.com/novel --font bitter
+
+# Use Literata font
+wn-dl scrape -u https://example.com/novel --font literata
 ```
 
 ### Use Font with EPUB Generation
@@ -37,8 +46,11 @@ wn-dl scrape -u https://example.com/novel --font bitter
 # Generate EPUB with specific font
 wn-dl generate-epub --input novel.md --font bookerly
 
+# Use Literata font for academic/literary works
+wn-dl generate-epub --input novel.md --font literata
+
 # Use EbookLib generator with font selection (recommended)
-wn-dl generate-epub --input novel.md --font bookerly --use-ebooklib
+wn-dl generate-epub --input novel.md --font literata --use-ebooklib
 ```
 
 ## Font Selection Benefits

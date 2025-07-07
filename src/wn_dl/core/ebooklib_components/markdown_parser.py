@@ -254,7 +254,7 @@ class MarkdownParser:
                 continue
 
             # Clean up content
-            content = self._clean_chapter_content(content)
+            content = self._clean_chapter_content(content, title)
 
             chapter = ParsedChapter(
                 title=title,
@@ -293,18 +293,25 @@ class MarkdownParser:
             # No anchor found, use title as-is
             return title_line.strip(), None
 
-    def _clean_chapter_content(self, content: str) -> str:
+    def _clean_chapter_content(self, content: str, chapter_title: str = "") -> str:
         """
         Clean and format chapter content.
 
         Args:
             content: Raw chapter content
+            chapter_title: Chapter title to remove duplicates from content
 
         Returns:
             Cleaned chapter content
         """
         if not content:
             return ""
+
+        # Remove duplicate chapter titles from content
+        content = self._remove_duplicate_chapter_titles(content, chapter_title)
+
+        # Remove advertisement content
+        content = self._remove_advertisement_content(content)
 
         # Remove Pandoc-specific markup
         content = self._remove_pandoc_markup(content)
@@ -321,6 +328,278 @@ class MarkdownParser:
 
         return content
 
+    def _remove_duplicate_chapter_titles(self, content: str, chapter_title: str) -> str:
+        """
+        Remove duplicate chapter titles that appear in the content.
+
+        Args:
+            content: Chapter content that may contain duplicate titles
+            chapter_title: The chapter title to look for and remove
+
+        Returns:
+            Content with duplicate chapter titles removed
+        """
+        if not content or not chapter_title:
+            return content
+
+        # Split content into paragraphs
+        paragraphs = content.split("\n\n")
+        cleaned_paragraphs = []
+
+        # Extract the core title from the chapter title for matching
+        core_title = self._extract_core_title(chapter_title)
+
+        for paragraph in paragraphs:
+            # Skip empty paragraphs
+            if not paragraph.strip():
+                continue
+
+            paragraph_text = paragraph.strip()
+
+            # Check if this paragraph is a duplicate chapter title
+            if self._is_duplicate_chapter_title(
+                paragraph_text, chapter_title, core_title
+            ):
+                logger.debug(
+                    f"Removing duplicate chapter title: {paragraph_text[:50]}..."
+                )
+                continue  # Skip this paragraph
+
+            cleaned_paragraphs.append(paragraph)
+
+        return "\n\n".join(cleaned_paragraphs)
+
+    def _extract_core_title(self, chapter_title: str) -> str:
+        """
+        Extract the core title from a chapter title, removing chapter numbers and prefixes.
+
+        Args:
+            chapter_title: Full chapter title
+
+        Returns:
+            Core title without chapter numbering
+        """
+        if not chapter_title:
+            return ""
+
+        # Remove common chapter prefixes and numbering
+        import re
+
+        # Patterns to remove:
+        # - "Chapter 246: "
+        # - "246. "
+        # - "Chapter 246 - 246."
+        patterns = [
+            r"^Chapter\s+\d+\s*:\s*",  # "Chapter 246: "
+            r"^Chapter\s+\d+\s*-\s*\d+\s*[.:]?\s*",  # "Chapter 246 - 246."
+            r"^\d+\s*[.:]?\s*",  # "246. " or "246: "
+        ]
+
+        core_title = chapter_title
+        for pattern in patterns:
+            core_title = re.sub(pattern, "", core_title, flags=re.IGNORECASE).strip()
+
+        return core_title
+
+    def _is_duplicate_chapter_title(
+        self, paragraph: str, full_title: str, core_title: str
+    ) -> bool:
+        """
+        Check if a paragraph is a duplicate of the chapter title.
+
+        Args:
+            paragraph: Paragraph text to check
+            full_title: Full chapter title
+            core_title: Core title without numbering
+
+        Returns:
+            True if paragraph is a duplicate chapter title
+        """
+        if not paragraph or not core_title:
+            return False
+
+        paragraph_lower = paragraph.lower().strip()
+        full_title_lower = full_title.lower().strip()
+        core_title_lower = core_title.lower().strip()
+
+        # Direct matches
+        if paragraph_lower == full_title_lower:
+            return True
+
+        if paragraph_lower == core_title_lower:
+            return True
+
+        # Check for patterns like "246\.Are You Taking the Beast Tamer Examination?"
+        import re
+
+        # Remove escaped characters and check again
+        cleaned_paragraph = re.sub(r"\\(.)", r"\1", paragraph_lower)
+        if cleaned_paragraph == core_title_lower:
+            return True
+
+        # Check for numbered patterns at the start
+        # Pattern: "246.Are You Taking..." or "246\.Are You Taking..."
+        number_pattern = r"^\d+\\?\.\s*"
+        if re.match(number_pattern, paragraph):
+            # Remove the number prefix and check if it matches core title
+            cleaned = re.sub(number_pattern, "", paragraph, flags=re.IGNORECASE).strip()
+            if cleaned.lower() == core_title_lower:
+                return True
+
+        # Check for very similar content (high similarity)
+        # If the paragraph is mostly the same as the title, it's likely a duplicate
+        if len(core_title_lower) > 10:  # Only for substantial titles
+            # Simple similarity check: if core title is contained in paragraph or vice versa
+            if (
+                core_title_lower in paragraph_lower
+                or paragraph_lower in core_title_lower
+            ):
+                # Additional check: ensure they're similar enough in length
+                len_ratio = min(len(paragraph_lower), len(core_title_lower)) / max(
+                    len(paragraph_lower), len(core_title_lower)
+                )
+                if len_ratio > 0.7:  # 70% length similarity
+                    return True
+
+        return False
+
+    def _remove_advertisement_content(self, content: str) -> str:
+        """
+        Remove advertisement and promotional content from chapter text.
+
+        Args:
+            content: Chapter content that may contain ads
+
+        Returns:
+            Content with advertisement paragraphs removed
+        """
+        if not content:
+            return ""
+
+        # Split content into paragraphs
+        paragraphs = content.split("\n\n")
+        cleaned_paragraphs = []
+
+        for paragraph in paragraphs:
+            # Skip empty paragraphs
+            if not paragraph.strip():
+                continue
+
+            # Convert to lowercase for pattern matching (preserve original case)
+            paragraph_lower = paragraph.lower().strip()
+
+            # Define advertisement patterns to remove
+            ad_patterns = [
+                # Report chapter/error messages (specific combinations)
+                "if you find any errors",
+                "ads popup",
+                "ads redirect",
+                "broken links",
+                "non-standard content",
+                "report chapter",
+                "let us know",
+                "fix it as soon as possible",
+                # More specific combinations to avoid false positives
+                "report chapter",
+                "< report chapter >",
+                "&lt; report chapter &gt;",
+                # Common ad phrases
+                "advertisement",
+                "sponsored",
+                "click here",
+                "visit our website",
+                "subscribe",
+                "follow us",
+                "like us",
+                "share this",
+                "download app",
+                "mobile app",
+                "read more",
+                "continue reading",
+                "next chapter",
+                "previous chapter",
+                "table of contents",
+                "bookmark",
+                "add to library",
+                # Promotional content
+                "special offer",
+                "limited time",
+                "discount",
+                "free trial",
+                "premium",
+                "vip",
+                "membership",
+                "support us",
+                "donate",
+                "patreon",
+                "paypal",
+                # Navigation elements that sometimes leak through
+                "home page",
+                "novel list",
+                "genre",
+                "author",
+                "status",
+                "latest chapter",
+                "chapter list",
+            ]
+
+            # Check if paragraph contains advertisement content
+            is_ad = False
+
+            # High-confidence ad patterns (single match is enough)
+            high_confidence_patterns = [
+                "if you find any errors",
+                "ads popup",
+                "ads redirect",
+                "< report chapter >",
+                "&lt; report chapter &gt;",
+                "advertisement",
+                "sponsored",
+                "click here",
+                "visit our website",
+                "download app",
+                "special offer",
+                "limited time",
+            ]
+
+            # Check high-confidence patterns first
+            for pattern in high_confidence_patterns:
+                if pattern in paragraph_lower:
+                    is_ad = True
+                    break
+
+            # For other patterns, require multiple indicators
+            if not is_ad:
+                ad_indicators = 0
+                for pattern in ad_patterns:
+                    if pattern in paragraph_lower:
+                        ad_indicators += 1
+                        if ad_indicators >= 2:  # Require at least 2 indicators
+                            is_ad = True
+                            break
+
+            # Additional checks for specific ad patterns
+            if not is_ad:
+                # Check for HTML entities that often appear in ads
+                if "&lt;" in paragraph and "&gt;" in paragraph:
+                    is_ad = True
+
+                # Check for very short paragraphs that are likely navigation
+                if len(paragraph.strip()) < 10:
+                    is_ad = True
+
+                # Check for paragraphs that are mostly punctuation/symbols
+                text_chars = sum(1 for c in paragraph if c.isalnum())
+                total_chars = len(paragraph.strip())
+                if total_chars > 0 and text_chars / total_chars < 0.5:
+                    is_ad = True
+
+            # Only keep non-advertisement paragraphs
+            if not is_ad:
+                cleaned_paragraphs.append(paragraph)
+
+        return "\n\n".join(cleaned_paragraphs)
+
     def _remove_pandoc_markup(self, content: str) -> str:
         """
         Remove Pandoc-specific markup that shouldn't appear in EbookLib EPUB.
@@ -335,17 +614,19 @@ class MarkdownParser:
         content = re.sub(r":::\s*\{[^}]*\}\s*\n?", "", content)
         content = re.sub(r":::\s*\n?", "", content)
 
-        # Remove \newpage commands
-        content = re.sub(r"\\\\newpage\s*\n?", "", content)
+        # Remove \newpage commands (both single and double backslash variants)
+        content = re.sub(r"\\\\?newpage\s*\n?", "", content)
 
         # Remove Pandoc-style page breaks
-        content = re.sub(r"\\\\pagebreak\s*\n?", "", content)
+        content = re.sub(r"\\\\?pagebreak\s*\n?", "", content)
 
         # Remove Pandoc-style line breaks
         content = re.sub(r"\\\\\\\\\s*\n?", "\n", content)
 
         # Remove Pandoc metadata blocks that might have leaked through
-        content = re.sub(r"^---\s*\n.*?\n---\s*\n", "", content, flags=re.MULTILINE | re.DOTALL)
+        content = re.sub(
+            r"^---\s*\n.*?\n---\s*\n", "", content, flags=re.MULTILINE | re.DOTALL
+        )
 
         # Remove empty lines that might have been left behind
         content = re.sub(r"\n\s*\n\s*\n", "\n\n", content)

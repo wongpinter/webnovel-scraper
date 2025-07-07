@@ -6,7 +6,7 @@ preferences:
   # Font Preferences
   # Choose which font family to use for EPUB generation
   font:
-    default_family: "bitter"     # Primary font: bitter, bookerly
+    default_family: "bitter"     # Primary font: bitter, bookerly, literata
     fallback_family: "bitter"    # Fallback if primary not available
     
   # Logging Preferences

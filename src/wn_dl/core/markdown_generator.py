@@ -360,16 +360,25 @@ class MarkdownGenerator:
         """
         parts = []
 
-        # Main title (sanitize for markdown safety)
-        safe_title = (
-            sanitize_markdown_content(metadata.title) if metadata.title else "Untitled"
-        )
-        parts.append(f"# {safe_title}")
+        # Main title (sanitize for markdown safety, preserve title characters)
+        # Disable sanitize for title but if not found return Untitled
+        if metadata.title:
+            parts.append(f"# {metadata.title}")
+        else:
+            parts.append("# Untitled")
+
+        # safe_title = (
+        #     sanitize_markdown_content(metadata.title, preserve_title_chars=True)
+        #     if metadata.title
+        #     else "Untitled"
+        # )
+        # parts.append(f"# {safe_title}")
+
         parts.append("")
 
-        # Author (sanitize for markdown safety)
+        # Author (sanitize for markdown safety, preserve title characters)
         safe_author = (
-            sanitize_markdown_content(metadata.author)
+            sanitize_markdown_content(metadata.author, preserve_title_chars=True)
             if metadata.author
             else "Unknown Author"
         )
@@ -530,21 +539,19 @@ class MarkdownGenerator:
         """
         if self.chapter_title_format == "title_only":
             clean_title = self._clean_chapter_title(title, chapter_num)
-            return sanitize_markdown_content(clean_title)
+            return clean_title
         elif self.chapter_title_format == "number_title":
             clean_title = self._clean_chapter_title(title, chapter_num)
-            safe_title = sanitize_markdown_content(clean_title)
-            return f"{chapter_num}. {safe_title}"
+            return f"{chapter_num}. {clean_title}"
         elif self.chapter_title_format == "chapter_number_title":
             clean_title = self._clean_chapter_title(title, chapter_num)
-            safe_title = sanitize_markdown_content(clean_title)
-            return f"Chapter {chapter_num}: {safe_title}"
+            return f"Chapter {chapter_num}: {clean_title}"
         elif self.chapter_title_format == "number_only":
             return str(chapter_num)
         else:
             # Default to title only
             clean_title = self._clean_chapter_title(title, chapter_num)
-            return sanitize_markdown_content(clean_title)
+            return clean_title
 
     def _clean_chapter_title(self, title: str, chapter_num: int) -> str:
         """

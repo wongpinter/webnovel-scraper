@@ -85,9 +85,9 @@ section {
 }
 
 body {
-    /* Set a comfortable, accessible line-height. 1.4 to 1.6 is a good range.
+    /* Set a comfortable, accessible line-height. 1.6 to 1.8 is better for mobile reading.
        Using a unitless value is crucial for scalability */
-    line-height: 1.5;
+    line-height: 1.7;
 }
 
 ol,
@@ -184,9 +184,9 @@ p {
     /* Standard fiction formatting uses a first-line indent, not space between paragraphs.
        1.5em is a common and comfortable indent size */
     text-indent: 1.5em;
-    /* Remove top and bottom margins for a clean, continuous text block */
+    /* Add small margins for better mobile readability */
     margin-top: 0;
-    margin-bottom: 0;
+    margin-bottom: 0.5em;
     /* Left-align is often more readable than justified text */
     text-align: left;
     /* Enable hyphenation for body paragraphs for a more even text block.
@@ -219,6 +219,8 @@ hr+p,
 h1,
 h2,
 h3 {
+    /* Use Georgia for elegant chapter titles with serif fallback */
+    font-family: "Georgia", "Times New Roman", serif;
     text-align: center;
     font-weight: bold;
     /* Ensure headings do not break from the content that follows them.
@@ -232,29 +234,38 @@ h3 {
     break-inside: avoid;
     /* Headings should not be hyphenated */
     hyphens: none;
+    /* Add subtle text shadow for better visual impact */
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    /* Better letter spacing for titles */
+    letter-spacing: 0.02em;
 }
 
 h1 {
-    font-size: 1.6em;
-    margin-top: 2em;
-    margin-bottom: 1.5em;
-    /* A slightly tighter line-height for multi-line headings looks better.
+    font-size: 2.2em;
+    margin-top: 2.5em;
+    margin-bottom: 2em;
+    /* Improved line-height for better mobile readability.
        Must be >= 1.2 for Kindle compatibility */
     line-height: 1.3;
+    /* Add more visual weight for main titles */
+    font-weight: 700;
 }
 
 h2 {
-    font-size: 1.3em;
-    margin-top: 1.5em;
-    margin-bottom: 1em;
-    line-height: 1.3;
+    font-size: 1.8em;
+    margin-top: 2em;
+    margin-bottom: 1.5em;
+    line-height: 1.35;
+    /* Chapter titles should be prominent */
+    font-weight: 600;
 }
 
 h3 {
-    font-size: 1.1em;
-    margin-top: 1.2em;
-    margin-bottom: 0.8em;
-    line-height: 1.3;
+    font-size: 1.4em;
+    margin-top: 1.5em;
+    margin-bottom: 1em;
+    line-height: 1.4;
+    font-weight: 600;
 }
 
 /* Style for semantic scene breaks (<hr>). This creates a simple, centered
@@ -424,10 +435,15 @@ li {
 }
 
 .title-page h1 {
-    font-size: 2.5em;
+    font-size: 3.2em;
     margin-top: 2em;
-    margin-bottom: 1em;
+    margin-bottom: 1.5em;
     line-height: 1.2;
+    /* Make title page even more prominent */
+    font-weight: 700;
+    /* Add elegant styling for the main title */
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+    letter-spacing: 0.03em;
 }
 
 .title-page .author {
@@ -479,19 +495,19 @@ li {
     }
 
     h1 {
-        font-size: 1.4em;
+        font-size: 1.8em;
         margin-top: 1.5em;
         margin-bottom: 1em;
     }
 
     h2 {
-        font-size: 1.2em;
+        font-size: 1.5em;
         margin-top: 1.2em;
         margin-bottom: 0.8em;
     }
 
     h3 {
-        font-size: 1.1em;
+        font-size: 1.2em;
         margin-top: 1em;
         margin-bottom: 0.6em;
     }
@@ -501,7 +517,7 @@ li {
     }
 
     .title-page h1 {
-        font-size: 2em;
+        font-size: 2.5em;
     }
 
     .title-page .author {

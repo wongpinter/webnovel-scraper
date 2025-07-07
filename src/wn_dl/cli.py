@@ -289,8 +289,19 @@ async def _scrape_async(
         progress_task = None
         progress_display = None
 
-        if not quiet:
-            # Create progress display that works with Rich logging
+        # Always show progress, but with different styles for quiet vs verbose mode
+        if quiet:
+            # Silent mode: Show only essential download progress
+            progress_display = Progress(
+                TextColumn("[progress.description]{task.description}"),
+                BarColumn(),
+                TaskProgressColumn(),
+                console=console,
+                transient=False,  # Keep progress visible
+                refresh_per_second=2,  # Lower refresh rate for silent mode
+            )
+        else:
+            # Verbose mode: Show detailed progress with spinner and time
             progress_display = Progress(
                 SpinnerColumn(),
                 TextColumn("[progress.description]{task.description}"),
@@ -299,25 +310,40 @@ async def _scrape_async(
                 TimeElapsedColumn(),
                 console=console,
                 transient=False,  # Keep progress visible
-                refresh_per_second=4,  # Reasonable refresh rate
+                refresh_per_second=4,  # Higher refresh rate for verbose mode
             )
-            progress_display.start()
-            progress_task = progress_display.add_task("Initializing...", total=100)
+
+        progress_display.start()
+        progress_task = progress_display.add_task("Initializing...", total=100)
 
         def progress_callback(progress: ScrapingProgress):
             if progress_display and progress_task is not None:
-                # Update progress description based on status
+                # Update progress description based on status and mode
                 if progress.status.value == "in_progress":
                     if progress.total_chapters > 0:
-                        description = f"Scraping chapters ({progress.completed_chapters}/{progress.total_chapters})"
+                        if quiet:
+                            # Silent mode: Concise progress
+                            description = f"Downloading {progress.completed_chapters}/{progress.total_chapters}"
+                        else:
+                            # Verbose mode: Detailed progress
+                            description = f"Scraping chapters ({progress.completed_chapters}/{progress.total_chapters})"
                     else:
-                        description = "Discovering chapters..."
+                        description = (
+                            "Discovering chapters..." if not quiet else "Discovering..."
+                        )
                 elif progress.status.value == "completed":
-                    description = f"Completed! ({progress.completed_chapters} chapters)"
+                    if quiet:
+                        description = (
+                            f"Complete ({progress.completed_chapters} chapters)"
+                        )
+                    else:
+                        description = (
+                            f"Completed! ({progress.completed_chapters} chapters)"
+                        )
                 elif progress.status.value == "failed":
                     description = f"Failed after {progress.completed_chapters} chapters"
                 else:
-                    description = "Processing..."
+                    description = "Processing..." if not quiet else "Processing"
 
                 progress_display.update(
                     progress_task,
@@ -355,7 +381,16 @@ async def _scrape_async(
 
         # Display results
         if result["success"]:
-            if not quiet:
+            if quiet:
+                # Silent mode: Show only essential completion info
+                console.print(
+                    f"[green]✅ {result['novel_title']} - {result['successful_chapters']} chapters downloaded[/green]"
+                )
+                if result.get("generated_files"):
+                    files = [Path(f).name for f in result["generated_files"]]
+                    console.print(f"[dim]Files: {', '.join(files)}[/dim]")
+            else:
+                # Verbose mode: Show detailed results table
                 console.print("\n[green]✅ Scraping completed successfully![/green]")
 
                 # Create results table
@@ -690,7 +725,9 @@ def generate_epub(
                         f"[green]File size:[/green] {epub_path.stat().st_size:,} bytes"
                     )
                 else:
-                    console.print("[yellow]Warning: EPUB file path may be incorrect[/yellow]")
+                    console.print(
+                        "[yellow]Warning: EPUB file path may be incorrect[/yellow]"
+                    )
         else:
             if not silent:
                 console.print("[red]❌ Failed to generate EPUB[/red]")

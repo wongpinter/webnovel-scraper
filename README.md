@@ -71,6 +71,7 @@ wn-dl config set epub.preferred_generator ebooklib
 **Available Fonts:**
 - **Bitter** (default): Contemporary serif, excellent for general reading
 - **Bookerly**: Amazon's reading-optimized font, perfect for extended sessions
+- **Literata**: Google's serif typeface designed for long-form reading
 
 **Benefits:**
 - 📉 **90% smaller EPUB files** (950KB vs 8.8MB) with font selection
