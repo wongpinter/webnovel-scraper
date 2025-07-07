@@ -6,7 +6,6 @@ This module provides the main CLI entry point and argument parsing.
 
 import asyncio
 import logging
-import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -25,7 +24,6 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 from rich.table import Table
-from rich.text import Text
 
 from wn_dl import __version__
 from wn_dl.config import get_config
@@ -130,7 +128,13 @@ def cli(ctx, with_info: bool, config: Optional[str]):
     "--url",
     "-u",
     help="URL of the novel to scrape",
-    required=True,
+    default=None,
+)
+@click.option(
+    "--files",
+    help="Text file containing list of novel URLs (one per line)",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
 )
 @click.option(
     "--output",
@@ -181,7 +185,8 @@ def cli(ctx, with_info: bool, config: Optional[str]):
 @click.pass_context
 def scrape(
     ctx,
-    url: str,
+    url: Optional[str],
+    files: Optional[Path],
     output: str,
     output_format: str,
     provider: Optional[str],
@@ -190,20 +195,159 @@ def scrape(
     no_cover: bool,
     font: Optional[str],
 ) -> None:
-    """Scrape a novel from the given URL."""
-    asyncio.run(
-        _scrape_async(
-            ctx,
-            url,
-            output,
-            output_format,
-            provider,
-            max_workers,
-            rate_limit,
-            no_cover,
-            font,
+    """Scrape a novel from the given URL or multiple novels from a file."""
+    # Validate input parameters
+    if not url and not files:
+        console.print("[red]Error: Either --url or --files must be specified[/red]")
+        console.print("Use --help for more information")
+        sys.exit(1)
+
+    if url and files:
+        console.print("[red]Error: Cannot specify both --url and --files[/red]")
+        console.print(
+            "Use either --url for single novel or --files for multiple novels"
         )
-    )
+        sys.exit(1)
+
+    if files:
+        # Process multiple URLs from file
+        asyncio.run(
+            _scrape_multiple_async(
+                ctx,
+                files,
+                output,
+                output_format,
+                provider,
+                max_workers,
+                rate_limit,
+                no_cover,
+                font,
+            )
+        )
+    else:
+        # Process single URL
+        asyncio.run(
+            _scrape_async(
+                ctx,
+                url,
+                output,
+                output_format,
+                provider,
+                max_workers,
+                rate_limit,
+                no_cover,
+                font,
+            )
+        )
+
+
+async def _scrape_multiple_async(
+    ctx,
+    files: Path,
+    output: Optional[str],
+    output_format: str,
+    provider: Optional[str],
+    max_workers: Optional[int],
+    rate_limit: Optional[float],
+    no_cover: bool,
+    font: Optional[str],
+) -> None:
+    """Async implementation of scrape command for multiple URLs from file."""
+    verbose = ctx.obj.get("verbose", False)
+    quiet = ctx.obj.get("quiet", False)
+
+    try:
+        # Read URLs from file
+        with open(files, "r", encoding="utf-8") as f:
+            urls = [
+                line.strip()
+                for line in f
+                if line.strip() and not line.strip().startswith("#")
+            ]
+
+        if not urls:
+            console.print(f"[red]No valid URLs found in file: {files}[/red]")
+            sys.exit(1)
+
+        total_novels = len(urls)
+        successful_novels = 0
+        failed_novels = 0
+
+        if not quiet:
+            console.print(
+                f"[green]Found {total_novels} novels to scrape from:[/green] {files}"
+            )
+            console.print(f"[blue]Output directory:[/blue] {output or './output'}")
+            console.print(f"[blue]Output formats:[/blue] {output_format}")
+            console.print("")
+
+        # Process each URL sequentially
+        for i, url in enumerate(urls, 1):
+            if not quiet:
+                console.print(
+                    f"[bold cyan]Processing novel {i}/{total_novels}:[/bold cyan] {url}"
+                )
+            else:
+                console.print(f"[cyan]Novel {i}/{total_novels}:[/cyan] {url}")
+
+            try:
+                # Call the single scrape function for each URL
+                await _scrape_async(
+                    ctx,
+                    url,
+                    output,
+                    output_format,
+                    provider,
+                    max_workers,
+                    rate_limit,
+                    no_cover,
+                    font,
+                )
+                successful_novels += 1
+
+                if not quiet:
+                    console.print(f"[green]✅ Novel {i} completed successfully[/green]")
+                else:
+                    console.print(f"[green]✅ Completed[/green]")
+
+            except KeyboardInterrupt:
+                console.print(
+                    f"\n[yellow]⏹️  Batch scraping interrupted by user at novel {i}/{total_novels}[/yellow]"
+                )
+                break
+            except Exception as e:
+                failed_novels += 1
+                console.print(f"[red]❌ Novel {i} failed: {e}[/red]")
+                if verbose:
+                    console.print_exception()
+                # Continue with next novel instead of stopping
+                continue
+
+            # Add small delay between novels to be respectful
+            if i < total_novels:
+                await asyncio.sleep(1)
+                if not quiet:
+                    console.print("")  # Add spacing between novels
+
+        # Display final summary
+        console.print(f"\n[bold blue]Batch Scraping Summary[/bold blue]")
+        console.print(
+            f"[green]✅ Successful:[/green] {successful_novels}/{total_novels}"
+        )
+        if failed_novels > 0:
+            console.print(f"[red]❌ Failed:[/red] {failed_novels}/{total_novels}")
+
+        if failed_novels > 0:
+            console.print(
+                f"\n[yellow]Some novels failed to scrape. Check the output above for details.[/yellow]"
+            )
+
+    except FileNotFoundError:
+        console.print(f"[red]File not found: {files}[/red]")
+        sys.exit(1)
+    except Exception as e:
+        console.print(f"[red]Error reading file {files}: {e}[/red]")
+        sys.exit(1)
 
 
 async def _scrape_async(
@@ -949,7 +1093,6 @@ def config_show():
         console.print(f"[bold blue]User Configuration[/bold blue] ({config_file})\n")
 
         # Load and display configuration
-        user_config = user_config_manager.load_user_config()
         preferences = user_config_manager.get_preferences()
 
         # Create table for preferences
@@ -1186,7 +1329,6 @@ def config_validate():
         )
 
         # Load configuration
-        user_config = user_config_manager.load_user_config()
         preferences = user_config_manager.get_preferences()
 
         issues = []
