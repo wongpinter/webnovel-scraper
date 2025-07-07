@@ -253,8 +253,26 @@ class MarkdownParser:
                 logger.warning(f"Skipping chapter with empty title: {title_line}")
                 continue
 
+            # Debug logging for problematic chapters
+            if title in ["Chapter 1.1", "Chapter 9.1", "Chapter 15.2"]:
+                logger.info(
+                    f"DEBUG PARSER: {title} - Raw content length: {len(content)}"
+                )
+                logger.info(
+                    f"DEBUG PARSER: {title} - Raw content (first 200 chars): {repr(content[:200])}"
+                )
+
             # Clean up content
             content = self._clean_chapter_content(content, title)
+
+            # Debug logging after cleaning
+            if title in ["Chapter 1.1", "Chapter 9.1", "Chapter 15.2"]:
+                logger.info(
+                    f"DEBUG PARSER: {title} - Cleaned content length: {len(content)}"
+                )
+                logger.info(
+                    f"DEBUG PARSER: {title} - Cleaned content (first 200 chars): {repr(content[:200])}"
+                )
 
             chapter = ParsedChapter(
                 title=title,
@@ -489,6 +507,7 @@ class MarkdownParser:
             paragraph_lower = paragraph.lower().strip()
 
             # Define advertisement patterns to remove
+            # NOTE: These patterns should be specific to avoid false positives with story content
             ad_patterns = [
                 # Report chapter/error messages (specific combinations)
                 "if you find any errors",
@@ -500,47 +519,36 @@ class MarkdownParser:
                 "let us know",
                 "fix it as soon as possible",
                 # More specific combinations to avoid false positives
-                "report chapter",
                 "< report chapter >",
                 "&lt; report chapter &gt;",
-                # Common ad phrases
+                # Common ad phrases (specific phrases only)
                 "advertisement",
-                "sponsored",
-                "click here",
+                "sponsored content",
+                "click here to",
                 "visit our website",
-                "subscribe",
-                "follow us",
-                "like us",
-                "share this",
-                "download app",
-                "mobile app",
-                "read more",
-                "continue reading",
-                "next chapter",
-                "previous chapter",
-                "table of contents",
-                "bookmark",
-                "add to library",
-                # Promotional content
+                "subscribe to",
+                "follow us on",
+                "like us on",
+                "share this story",
+                "download our app",
+                "mobile app download",
+                # Promotional content (specific phrases)
                 "special offer",
-                "limited time",
-                "discount",
+                "limited time offer",
+                "discount code",
                 "free trial",
-                "premium",
-                "vip",
-                "membership",
-                "support us",
-                "donate",
-                "patreon",
-                "paypal",
-                # Navigation elements that sometimes leak through
+                "premium membership",
+                "vip membership",
+                "support us on patreon",
+                "donate to",
+                "patreon.com",
+                "paypal.me",
+                # Navigation elements (specific phrases only)
                 "home page",
-                "novel list",
-                "genre",
-                "author",
-                "status",
-                "latest chapter",
-                "chapter list",
+                "novel list page",
+                "bookmark this",
+                "add to library",
+                "table of contents",
             ]
 
             # Check if paragraph contains advertisement content
@@ -571,9 +579,11 @@ class MarkdownParser:
             # For other patterns, require multiple indicators
             if not is_ad:
                 ad_indicators = 0
+                matched_patterns = []
                 for pattern in ad_patterns:
                     if pattern in paragraph_lower:
                         ad_indicators += 1
+                        matched_patterns.append(pattern)
                         if ad_indicators >= 2:  # Require at least 2 indicators
                             is_ad = True
                             break

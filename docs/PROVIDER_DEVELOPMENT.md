@@ -438,12 +438,242 @@ wn-dl --with-info scrape -u https://mysite.com/novel -p mysite
    content = content.encode('utf-8').decode('utf-8')
    ```
 
+## 🔧 Advanced Patterns: NovelBuddy Case Study
+
+NovelBuddy represents a complex AJAX-based provider that demonstrates advanced scraping patterns. This section provides detailed implementation guidance for similar platforms.
+
+### Architecture Overview
+
+NovelBuddy uses:
+- **Novel ID Extraction**: URLs contain slugs that must be mapped to numeric IDs
+- **AJAX Chapter Discovery**: Chapter lists are loaded via API endpoints
+- **Dynamic Content Loading**: Metadata and content use lazy loading
+- **Rate Limiting**: Requires careful request management
+
+### Novel ID Extraction
+
+Many modern platforms use internal IDs for API calls:
+
+```python
+async def extract_novel_id(self, novel_url: str) -> Optional[str]:
+    """Extract numeric novel ID from page JavaScript."""
+    soup = await self._get_soup(novel_url)
+    if not soup:
+        return None
+
+    # Method 1: Parse from JavaScript variables
+    scripts = soup.find_all("script", string=True)
+    for script in scripts:
+        script_content = script.string
+        if "novel_id" in script_content:
+            # Extract ID using regex
+            match = re.search(r'novel_id["\']?\s*[:=]\s*["\']?(\d+)', script_content)
+            if match:
+                return match.group(1)
+
+    # Method 2: Parse from data attributes
+    novel_container = soup.find(attrs={"data-novel-id": True})
+    if novel_container:
+        return novel_container.get("data-novel-id")
+
+    return None
+```
+
+### AJAX Chapter Discovery
+
+For platforms with AJAX-based chapter loading:
+
+```python
+async def get_chapter_list(self, novel_url: str) -> List[Dict[str, str]]:
+    """Get chapters via AJAX endpoint."""
+    novel_id = await self.extract_novel_id(novel_url)
+    if not novel_id:
+        logger.error(f"Could not extract novel ID from {novel_url}")
+        return []
+
+    # Build AJAX endpoint URL
+    ajax_url = f"{self.base_url}/api/manga/{novel_id}/chapters"
+    params = {"source": "detail"}
+
+    try:
+        # Make AJAX request with proper headers
+        headers = {
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": novel_url,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        }
+
+        response = await self._make_request(ajax_url, params=params, headers=headers)
+        if not response:
+            return []
+
+        # Handle different response types
+        response_type = self.config.get("chapter_discovery", {}).get("ajax_response_type", "json")
+
+        if response_type == "html":
+            # Parse HTML response
+            soup = BeautifulSoup(response, 'html.parser')
+            return self._parse_chapter_list_html(soup)
+        else:
+            # Parse JSON response
+            data = json.loads(response)
+            return self._parse_chapter_list_json(data)
+
+    except Exception as e:
+        logger.error(f"Error fetching chapter list via AJAX: {e}")
+        return []
+```
+
+### Configuration for AJAX Providers
+
+```yaml
+# config/novelbuddy-provider.yaml
+provider:
+  name: "novelbuddy"
+  base_url: "https://novelbuddy.com"
+
+# AJAX-specific settings
+chapter_discovery:
+  method: "ajax"
+  endpoint: "/api/manga/{novel_id}/chapters"
+  ajax_response_type: "html"  # or "json"
+  params:
+    source: "detail"
+  headers:
+    X-Requested-With: "XMLHttpRequest"
+
+# Rate limiting for AJAX providers
+concurrent_processing:
+  max_workers: 2
+  chunk_size: 5
+  delay_between_chunks: 5
+
+selectors:
+  # Novel metadata
+  title: ".detail .name h1"
+  author: ".meta p:-soup-contains('Authors') a"
+  description: "div.section-body.summary p.content"
+  cover_image: "#cover .img-cover img"
+
+  # Chapter content
+  chapter_title_page: "div.chapter__content h1"
+  chapter_content: "div.chapter__content div.content-inner"
+```
+
+### Content Cleaning for Complex Sites
+
+NovelBuddy requires sophisticated content cleaning:
+
+```python
+def _clean_chapter_content(self, content: str) -> str:
+    """Clean chapter content with advanced filtering."""
+    if not content:
+        return ""
+
+    # Remove advertisement patterns
+    ad_patterns = [
+        r'Visit.*?for.*?chapters',
+        r'Read.*?latest.*?chapters',
+        r'Support.*?author',
+        r'\[Advertisement\].*?\[/Advertisement\]'
+    ]
+
+    for pattern in ad_patterns:
+        content = re.sub(pattern, '', content, flags=re.IGNORECASE | re.DOTALL)
+
+    # Preserve paragraph structure
+    content = self._extract_paragraphs_with_breaks(content)
+
+    # Clean whitespace while preserving structure
+    lines = content.split('\n')
+    cleaned_lines = []
+
+    for line in lines:
+        line = line.strip()
+        if line and not self._is_advertisement_line(line):
+            cleaned_lines.append(line)
+
+    return '\n\n'.join(cleaned_lines)
+
+def _extract_paragraphs_with_breaks(self, content: str) -> str:
+    """Extract paragraphs while preserving breaks."""
+    # Use placeholder to preserve double newlines during cleaning
+    content = content.replace("\n\n", "PARAGRAPH_BREAK_PLACEHOLDER")
+
+    # Normalize whitespace
+    content = re.sub(r'\s+', ' ', content)
+
+    # Restore paragraph breaks
+    content = content.replace("PARAGRAPH_BREAK_PLACEHOLDER", "\n\n")
+
+    return content.strip()
+```
+
+### Error Handling for AJAX Providers
+
+```python
+async def _make_ajax_request(self, url: str, **kwargs) -> Optional[str]:
+    """Make AJAX request with proper error handling."""
+    try:
+        response = await self._make_request(url, **kwargs)
+
+        # Check if response is expected format
+        expected_type = self.config.get("chapter_discovery", {}).get("ajax_response_type", "json")
+
+        if expected_type == "json":
+            try:
+                json.loads(response)  # Validate JSON
+            except json.JSONDecodeError:
+                logger.warning(f"Expected JSON but got HTML from {url}")
+                # Handle graceful fallback
+                return response
+
+        return response
+
+    except aiohttp.ClientResponseError as e:
+        if e.status == 429:  # Rate limited
+            logger.warning(f"Rate limited on {url}, backing off...")
+            await asyncio.sleep(self.config.get("settings", {}).get("rate_limit_backoff", 10))
+            return await self._make_ajax_request(url, **kwargs)  # Retry once
+        else:
+            logger.error(f"HTTP error {e.status} for {url}")
+            return None
+    except Exception as e:
+        logger.error(f"Unexpected error for AJAX request {url}: {e}")
+        return None
+```
+
+### Testing AJAX Providers
+
+```python
+# test_novelbuddy.py
+async def test_ajax_functionality():
+    """Test AJAX-specific functionality."""
+    config = get_provider_config("novelbuddy")
+
+    async with NovelBuddyScraper(config) as scraper:
+        # Test novel ID extraction
+        novel_id = await scraper.extract_novel_id(TEST_URL)
+        assert novel_id is not None, "Failed to extract novel ID"
+
+        # Test AJAX chapter discovery
+        chapters = await scraper.get_chapter_list(TEST_URL)
+        assert len(chapters) > 0, "No chapters found via AJAX"
+
+        # Test content extraction
+        if chapters:
+            content = await scraper.scrape_chapter_content(chapters[0]["url"])
+            assert content is not None, "Failed to extract chapter content"
+            assert len(content.content) > 100, "Content too short"
+```
+
 ## 📚 Examples
 
 See existing providers for reference:
 
 - **NovelFull** - Simple structure with pagination
 - **NovelBin** - Complex with circuit breaker pattern
+- **NovelBuddy** - AJAX-based with novel ID extraction
 - **Custom Provider** - Template for new implementations
 
 ## 🤝 Contributing

@@ -423,6 +423,149 @@ print(soup.select('your-selector'))
 "
 ```
 
+### NovelBuddy-Specific Issues
+
+#### 1. AJAX Response Format Error
+
+**Error**: `WARNING AJAX response was not JSON, got HTML instead`
+
+**Cause**: NovelBuddy returns HTML instead of JSON for chapter discovery
+
+**Solution**:
+```yaml
+# In config/novelbuddy-provider.yaml
+chapter_discovery:
+  ajax_response_type: "html"  # Set to html instead of json
+```
+
+#### 2. Novel ID Extraction Failed
+
+**Error**: `Could not extract novel ID from URL`
+
+**Cause**: Novel ID extraction logic failed to parse the page
+
+**Debug Steps**:
+```bash
+# Test novel ID extraction manually
+python -c "
+import asyncio
+from wn_dl.providers.novelbuddy import NovelBuddyScraper
+from wn_dl.config import get_provider_config
+
+async def test():
+    config = get_provider_config('novelbuddy')
+    async with NovelBuddyScraper(config) as scraper:
+        novel_id = await scraper.extract_novel_id('YOUR_URL')
+        print(f'Novel ID: {novel_id}')
+
+asyncio.run(test())
+"
+```
+
+**Manual Fix**:
+```python
+# Check page source for novel ID patterns:
+# - JavaScript variables: novel_id = 12345
+# - Data attributes: data-novel-id="12345"
+# - URL patterns: /api/manga/12345/chapters
+```
+
+#### 3. Empty Description Field
+
+**Error**: Description shows as empty in generated files
+
+**Cause**: CSS selector not matching the summary content
+
+**Debug Steps**:
+```bash
+# Test description extraction
+python -c "
+import requests
+from bs4 import BeautifulSoup
+
+url = 'YOUR_NOVEL_URL'
+soup = BeautifulSoup(requests.get(url).content, 'html.parser')
+
+# Test different selectors
+selectors = [
+    'div.section-body.summary p.content',
+    '.summary-content',
+    '.description',
+    'div.summary p'
+]
+
+for selector in selectors:
+    result = soup.select_one(selector)
+    print(f'{selector}: {result.get_text() if result else None}')
+"
+```
+
+#### 4. Chapter Title Extraction Issues
+
+**Error**: Chapter titles showing as novel name instead of chapter title
+
+**Cause**: Wrong CSS selector or title cleaning needed
+
+**Solution**:
+```yaml
+# Use page-specific selector
+selectors:
+  chapter_title_page: "div.chapter__content h1"  # For individual chapter pages
+  chapter_title: ".c-breadcrumb li.active"       # For chapter lists
+```
+
+**Title Cleaning**:
+```python
+# Implement title cleaning in scraper
+def _clean_chapter_title(self, title: str, novel_title: str) -> str:
+    if not title:
+        return "Untitled Chapter"
+
+    # Remove novel name prefix
+    if novel_title and title.startswith(novel_title):
+        title = title[len(novel_title):].strip()
+        title = title.lstrip(":-–—").strip()
+
+    return title or "Untitled Chapter"
+```
+
+#### 5. Rate Limiting Issues
+
+**Error**: Frequent timeouts or connection errors
+
+**Cause**: Too many concurrent requests
+
+**Solution**:
+```yaml
+# Reduce concurrent processing
+concurrent_processing:
+  max_workers: 2        # Reduce from default
+  chunk_size: 5         # Smaller chunks
+  delay_between_chunks: 5  # Longer delays
+```
+
+#### 6. Content Formatting Issues
+
+**Error**: Poor paragraph formatting in EPUB
+
+**Cause**: Content cleaning removing paragraph breaks
+
+**Solution**:
+```python
+# Preserve paragraph structure during cleaning
+def _extract_paragraphs_with_breaks(self, content: str) -> str:
+    # Use placeholder to preserve double newlines
+    content = content.replace("\n\n", "PARAGRAPH_BREAK_PLACEHOLDER")
+
+    # Clean content
+    content = re.sub(r'\s+', ' ', content)
+
+    # Restore paragraph breaks
+    content = content.replace("PARAGRAPH_BREAK_PLACEHOLDER", "\n\n")
+
+    return content.strip()
+```
+
 ### EPUB Validation
 
 ```bash

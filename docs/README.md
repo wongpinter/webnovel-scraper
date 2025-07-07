@@ -52,6 +52,17 @@ Technical guide to the dual EPUB generation system.
 * Performance metrics
 * eReader compatibility
 
+### [🚀 Provider Quick Start Guide](PROVIDER_QUICK_START.md)
+
+Quick implementation patterns for common provider types.
+
+**Topics covered:**
+* Simple HTML providers (NovelFull pattern)
+* AJAX-based providers (NovelBuddy pattern)
+* Circuit breaker providers (NovelBin pattern)
+* Common implementation patterns
+* Testing strategies
+
 ### [🔌 Provider Development Guide](PROVIDER_DEVELOPMENT.md)
 
 Complete guide for adding support for new novel websites.
@@ -62,6 +73,8 @@ Complete guide for adding support for new novel websites.
 * HTML analysis techniques
 * Configuration patterns
 * Testing and validation
+* Advanced AJAX patterns
+* NovelBuddy case study
 
 ### [🤝 Contributing Guide](CONTRIBUTING.md)
 

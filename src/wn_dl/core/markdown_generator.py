@@ -804,16 +804,16 @@ class MarkdownGenerator:
         Returns:
             Text with formatted emphasis
         """
-        # Convert markdown-style emphasis to HTML for better control
+        # Keep markdown-style emphasis instead of converting to HTML
+        # This prevents HTML tags from interfering with EbookLib processing
         import re
 
-        # Bold text (**text** or __text__)
-        text = re.sub(r"\*\*(.*?)\*\*", r"<strong>\1</strong>", text)
-        text = re.sub(r"__(.*?)__", r"<strong>\1</strong>", text)
+        # Normalize emphasis markers to consistent markdown format
+        # Bold text (**text** or __text__) -> **text**
+        text = re.sub(r"__(.*?)__", r"**\1**", text)
 
-        # Italic text (*text* or _text_)
-        text = re.sub(r"\*(.*?)\*", r"<em>\1</em>", text)
-        text = re.sub(r"_(.*?)_", r"<em>\1</em>", text)
+        # Italic text (*text* or _text_) -> *text*
+        text = re.sub(r"_(.*?)_", r"*\1*", text)
 
         return text
 
