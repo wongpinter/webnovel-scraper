@@ -223,7 +223,7 @@ h3 {
     font-family: "Georgia", "Times New Roman", serif;
     text-align: center;
     font-weight: bold;
-    /* Darker color for better visual distinction and readability */
+    /* Default color for light mode - darker for better visual distinction */
     color: #1a1a1a;
     /* Ensure headings do not break from the content that follows them.
        This group of properties provides the best compatibility across modern
@@ -236,7 +236,7 @@ h3 {
     break-inside: avoid;
     /* Headings should not be hyphenated */
     hyphens: none;
-    /* Add subtle text shadow for better visual impact */
+    /* Add subtle text shadow for better visual impact in light mode */
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
     /* Better letter spacing for titles */
     letter-spacing: 0.02em;
@@ -465,7 +465,84 @@ li {
 
 /*
 ================================================================================
-7. PLATFORM-SPECIFIC OVERRIDES
+7. DARK MODE SUPPORT
+   - Provides proper color schemes for dark mode e-readers
+   - Ensures titles are visible in both light and dark themes
+================================================================================
+*/
+
+/* Dark mode styles using prefers-color-scheme media query */
+@media (prefers-color-scheme: dark) {
+    h1,
+    h2,
+    h3 {
+        /* Light color for dark mode - ensures visibility */
+        color: #e8e8e8 !important;
+        /* Adjust text shadow for dark mode - lighter shadow */
+        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.1) !important;
+    }
+
+    .title-page h1 {
+        /* Ensure title page heading is also visible in dark mode */
+        color: #f0f0f0 !important;
+        text-shadow: 0 2px 4px rgba(255, 255, 255, 0.1) !important;
+    }
+
+    /* Adjust other elements for dark mode if needed */
+    hr.scene-break {
+        border-top-color: #666 !important;
+    }
+
+    hr:not(.scene-break) {
+        border-top-color: #555 !important;
+    }
+
+    blockquote {
+        border-left-color: #666 !important;
+    }
+
+    nav#TOC a:hover,
+    .toc a:hover {
+        border-color: #555 !important;
+    }
+}
+
+/* Alternative dark mode detection for e-readers that don't support prefers-color-scheme */
+@media screen and (background-color: dark) {
+    h1,
+    h2,
+    h3 {
+        color: #e8e8e8 !important;
+        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.1) !important;
+    }
+
+    .title-page h1 {
+        color: #f0f0f0 !important;
+        text-shadow: 0 2px 4px rgba(255, 255, 255, 0.1) !important;
+    }
+}
+
+/* Fallback for e-readers with dark backgrounds (detected by CSS custom properties) */
+@supports (color: env(background-color)) {
+    @media (environment-blending: dark) {
+        h1,
+        h2,
+        h3 {
+            color: #e8e8e8 !important;
+            text-shadow: 0 1px 2px rgba(255, 255, 255, 0.1) !important;
+        }
+
+        .title-page h1 {
+            color: #f0f0f0 !important;
+            text-shadow: 0 2px 4px rgba(255, 255, 255, 0.1) !important;
+        }
+    }
+}
+
+
+/*
+================================================================================
+8. PLATFORM-SPECIFIC OVERRIDES
    - Contains targeted fixes for specific e-reader ecosystems
    - This is a key part of "defensive design"
 ================================================================================
@@ -481,6 +558,7 @@ li {
     h2+p,
     hr+p {
         /* This rule won't work on Kindle, but we leave it for other readers. */
+        text-indent: 0;
     }
 
     .first-paragraph {
