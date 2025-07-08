@@ -290,7 +290,9 @@ class NovelFireScraper(BaseNovelScraper):
     ) -> List[Dict[str, str]]:
         """Extract chapters from a single chapter list page."""
         selectors = self.config.get("selectors", {})
-        chapter_selector = selectors.get("chapter_links", "ul.chapter-list li a")
+        chapter_selector = selectors.get(
+            "chapter_list", selectors.get("chapter_links", "ul.chapter-list li a")
+        )
 
         chapters = []
         chapter_links = soup.select(chapter_selector)

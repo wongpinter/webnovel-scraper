@@ -19,6 +19,7 @@ selectors:
   rating: ".rating .nub"
 
   # Chapter discovery selectors
+  chapter_list: "ul.chapter-list li a"
   chapter_links: "ul.chapter-list li a"
   chapter_title: ".chapter-title"
   chapter_number: ".chapter-no"
