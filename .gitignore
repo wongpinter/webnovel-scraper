@@ -191,3 +191,5 @@ config/local.yaml
 # Requirements and examples (keep in repo but ignore specific test files)
 requirements/*.html
 examples/output/
+
+novels.txt

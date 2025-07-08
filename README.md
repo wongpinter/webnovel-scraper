@@ -114,10 +114,11 @@ wn-dl config set epub.preferred_generator ebooklib
 │   Web Novels    │───▶│   wn-dl Scraper  │───▶│   EPUB Files    │
 │                 │    │                  │    │                 │
 │ • NovelFull     │    │ • Provider System│    │ • Pandoc (High  │
-│ • NovelBin      │    │ • Rate Limiting  │    │   Quality)      │
-│ • Custom Sites  │    │ • Progress Track │    │ • EbookLib      │
-└─────────────────┘    └──────────────────┘    │   (Large Novels)│
-                                               └─────────────────┘
+│ • NovelFire     │    │ • Rate Limiting  │    │   Quality)      │
+│ • NovelBin      │    │ • Progress Track │    │ • EbookLib      │
+│ • RoyalRoad     │    │ • Error Recovery │    │   (Large Novels)│
+│ • Custom Sites  │    │ • Concurrent Proc│    │ • Font Support  │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
 ```
 
 ## 🤝 Contributing

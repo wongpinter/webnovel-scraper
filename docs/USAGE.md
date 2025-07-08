@@ -40,6 +40,9 @@ wn-dl providers
 # Download a novel (markdown + EPUB)
 wn-dl scrape -u https://novelfull.com/novel-name
 
+# Download from RoyalRoad
+wn-dl scrape -u https://www.royalroad.com/fiction/21220/mother-of-learning
+
 # Specify output directory
 wn-dl scrape -u https://novelfull.com/novel-name -o ./my-novels
 

@@ -997,8 +997,9 @@ def providers():
     """List supported providers and domains."""
     console.print("[bold blue]Supported Providers[/bold blue]")
 
+    from wn_dl.providers.registry import registry
+
     provider_list = list_providers()
-    domain_list = list_supported_domains()
 
     if provider_list:
         table = Table(title="Available Providers")
@@ -1006,11 +1007,15 @@ def providers():
         table.add_column("Supported Domains", style="green")
 
         for provider in provider_list:
-            # Get domains for this provider
-            provider_domains = [d for d in domain_list if d]  # Filter out empty domains
-            table.add_row(
-                provider, ", ".join(provider_domains) if provider_domains else "N/A"
-            )
+            # Get provider info which includes specific domains
+            provider_info = registry.get_provider_info(provider)
+            if provider_info:
+                provider_domains = provider_info.get("domains", [])
+                table.add_row(
+                    provider, ", ".join(provider_domains) if provider_domains else "N/A"
+                )
+            else:
+                table.add_row(provider, "N/A")
 
         console.print(table)
     else:
