@@ -191,7 +191,56 @@ class NovelDatabaseService:
     def get_novel_by_id(self, novel_id: int) -> Optional[NovelRecord]:
         """Get novel by database ID."""
         with self.get_session() as session:
-            return session.query(NovelRecord).filter_by(id=novel_id).first()
+            record = session.query(NovelRecord).filter_by(id=novel_id).first()
+            if record:
+                # Eagerly load all attributes to avoid DetachedInstanceError
+                _ = (
+                    record.id,
+                    record.title,
+                    record.author,
+                    record.source_url,
+                    record.provider,
+                    record.provider_id,
+                    record.directory_path,
+                    record.markdown_file_path,
+                    record.epub_file_path,
+                    record.cover_file_path,
+                    record.description,
+                    record.genres,
+                    record.tags,
+                    record.alternative_names,
+                    record.novel_status,
+                    record.scraping_status,
+                    record.total_chapters,
+                    record.completed_chapters,
+                    record.last_chapter_scraped,
+                    record.last_chapter_url,
+                    record.word_count,
+                    record.rating,
+                    record.rating_count,
+                    record.created_at,
+                    record.updated_at,
+                    record.last_scraped_at,
+                    record.publication_date,
+                    record.novel_last_updated,
+                    record.scraping_start_time,
+                    record.scraping_end_time,
+                    record.estimated_completion,
+                    record.chapters_per_minute,
+                    record.error_count,
+                    record.last_error,
+                    record.retry_count,
+                    record.metadata_json,
+                    record.markdown_file_size,
+                    record.epub_file_size,
+                    record.has_epub,
+                    record.has_cover,
+                    record.is_favorite,
+                    record.is_archived,
+                )
+                # Expunge the record from session to make it independent
+                session.expunge(record)
+            return record
 
     def get_novel_by_url(self, source_url: str) -> Optional[NovelRecord]:
         """Get novel by source URL."""
@@ -552,15 +601,28 @@ class NovelDatabaseService:
         with self.get_session() as session:
             total_novels = session.query(NovelRecord).count()
 
-            # Count by scraping status
+            # Count by novel status (completion status)
             status_counts = {}
+            # Get all unique novel statuses from the database
+            novel_statuses = session.query(NovelRecord.novel_status).distinct().all()
+            for (status,) in novel_statuses:
+                if status:  # Skip None values
+                    count = (
+                        session.query(NovelRecord)
+                        .filter_by(novel_status=status)
+                        .count()
+                    )
+                    status_counts[status] = count
+
+            # Also count by scraping status for additional info
+            scraping_status_counts = {}
             for status in ScrapingStatus:
                 count = (
                     session.query(NovelRecord)
                     .filter_by(scraping_status=status.value)
                     .count()
                 )
-                status_counts[status.value] = count
+                scraping_status_counts[status.value] = count
 
             # Count novels with EPUBs
             novels_with_epub = (
@@ -584,7 +646,8 @@ class NovelDatabaseService:
 
             return {
                 "total_novels": total_novels,
-                "status_counts": status_counts,
+                "status_counts": status_counts,  # Novel completion status
+                "scraping_status_counts": scraping_status_counts,  # Scraping progress status
                 "novels_with_epub": novels_with_epub,
                 "epub_percentage": (
                     (novels_with_epub / total_novels * 100) if total_novels > 0 else 0
@@ -709,20 +772,33 @@ class NovelDatabaseService:
 
         return cleaned_count
 
-    def sync_from_filesystem(self, base_directory: str) -> Dict[str, int]:
+    def sync_from_filesystem(
+        self, base_directory: str, progress_callback=None
+    ) -> Dict[str, int]:
         """
         Sync database with filesystem by scanning for novels.
 
         Args:
             base_directory: Base directory to scan for novels
+            progress_callback: Optional callback function to report progress
 
         Returns:
             Dictionary with sync statistics
         """
         from .novel_discovery import NovelDiscoveryService
 
+        if progress_callback:
+            progress_callback("Initializing novel discovery...")
+
         discovery_service = NovelDiscoveryService(base_directory)
-        discovered_novels = discovery_service.discover_novels()
+
+        if progress_callback:
+            progress_callback("Scanning directories and reading markdown files...")
+
+        # Force filesystem discovery to read actual files and get latest metadata
+        discovered_novels = discovery_service._discover_novels_from_filesystem(
+            Path(base_directory), progress_callback=progress_callback
+        )
 
         stats = {
             "discovered": len(discovered_novels),
@@ -731,31 +807,54 @@ class NovelDatabaseService:
             "errors": 0,
         }
 
-        for novel_info in discovered_novels:
+        if progress_callback:
+            progress_callback(
+                f"Processing {len(discovered_novels)} discovered novels..."
+            )
+
+        for i, novel_info in enumerate(discovered_novels, 1):
             try:
+                if progress_callback:
+                    progress_callback(
+                        f"Processing {i}/{len(discovered_novels)}: {novel_info.title}"
+                    )
+
                 # Check if we already have this novel in database
                 existing = self.get_novel_by_directory(str(novel_info.directory))
 
                 if existing:
-                    # Update existing record
-                    self.update_novel(
-                        existing.id,
-                        markdown_file_path=str(novel_info.markdown_file),
-                        epub_file_path=(
+                    # Update existing record with comprehensive metadata
+                    update_data = {
+                        "markdown_file_path": str(novel_info.markdown_file),
+                        "epub_file_path": (
                             str(novel_info.epub_file) if novel_info.epub_file else None
                         ),
-                        cover_file_path=(
+                        "cover_file_path": (
                             str(novel_info.cover_file)
                             if novel_info.cover_file
                             else None
                         ),
-                        markdown_file_size=novel_info.markdown_size,
-                        epub_file_size=novel_info.epub_size,
-                        has_epub=novel_info.has_epub,
-                        has_cover=novel_info.has_cover,
-                        total_chapters=novel_info.chapter_count,
-                        word_count=getattr(novel_info, "word_count", None),
-                    )
+                        "markdown_file_size": novel_info.markdown_size,
+                        "epub_file_size": novel_info.epub_size,
+                        "has_epub": novel_info.has_epub,
+                        "has_cover": novel_info.has_cover,
+                        "total_chapters": novel_info.chapter_count,
+                        "word_count": getattr(novel_info, "word_count", None),
+                    }
+
+                    # Update status if available from novel_info
+                    if hasattr(novel_info, "status") and novel_info.status:
+                        update_data["novel_status"] = novel_info.status
+
+                    # Update description if available
+                    if novel_info.description:
+                        update_data["description"] = novel_info.description
+
+                    # Update genres if available
+                    if hasattr(novel_info, "genres") and novel_info.genres:
+                        update_data["genres"] = novel_info.genres
+
+                    self.update_novel(existing.id, **update_data)
                     stats["updated"] += 1
                 else:
                     # Create basic metadata from discovered info

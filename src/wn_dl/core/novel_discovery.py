@@ -78,12 +78,15 @@ class NovelDiscoveryService:
                 # Fallback to filesystem-only mode
                 self.db_service = None
 
-    def discover_novels(self, directory: Optional[Path] = None) -> List[NovelInfo]:
+    def discover_novels(
+        self, directory: Optional[Path] = None, progress_callback=None
+    ) -> List[NovelInfo]:
         """
         Discover all novels using database as primary source with filesystem fallback.
 
         Args:
             directory: Directory to scan (uses default if not provided)
+            progress_callback: Optional callback function to report progress
 
         Returns:
             List of discovered novels
@@ -93,13 +96,16 @@ class NovelDiscoveryService:
         # Try database first if available
         if self.db_service:
             try:
+                if progress_callback:
+                    progress_callback("Loading novels from database...")
                 return self._discover_novels_from_database(scan_dir)
             except Exception:
                 # Fallback to filesystem scan
-                pass
+                if progress_callback:
+                    progress_callback("Database unavailable, scanning filesystem...")
 
         # Fallback to filesystem scan
-        return self._discover_novels_from_filesystem(scan_dir)
+        return self._discover_novels_from_filesystem(scan_dir, progress_callback)
 
     def _discover_novels_from_database(self, scan_dir: Path) -> List[NovelInfo]:
         """
@@ -137,12 +143,15 @@ class NovelDiscoveryService:
 
         return sorted(novels, key=lambda x: x.title.lower())
 
-    def _discover_novels_from_filesystem(self, scan_dir: Path) -> List[NovelInfo]:
+    def _discover_novels_from_filesystem(
+        self, scan_dir: Path, progress_callback=None
+    ) -> List[NovelInfo]:
         """
         Discover novels by scanning filesystem (fallback method).
 
         Args:
             scan_dir: Directory to scan
+            progress_callback: Optional callback function to report progress
 
         Returns:
             List of discovered novels from filesystem
@@ -152,12 +161,31 @@ class NovelDiscoveryService:
 
         novels = []
 
+        # Get list of directories first to show progress
+        directories = [
+            item
+            for item in scan_dir.iterdir()
+            if item.is_dir() and not item.name.startswith(".")
+        ]
+
+        if progress_callback:
+            progress_callback(f"Found {len(directories)} directories to scan...")
+
         # Scan for novel directories
-        for item in scan_dir.iterdir():
-            if item.is_dir() and not item.name.startswith("."):
-                novel_info = self._analyze_novel_directory(item)
-                if novel_info:
-                    novels.append(novel_info)
+        for i, item in enumerate(directories, 1):
+            if progress_callback:
+                progress_callback(
+                    f"Scanning directory {i}/{len(directories)}: {item.name}"
+                )
+
+            novel_info = self._analyze_novel_directory(item, progress_callback)
+            if novel_info:
+                novels.append(novel_info)
+                if progress_callback:
+                    progress_callback(f"Found novel: {novel_info.title}")
+
+        if progress_callback:
+            progress_callback(f"Discovered {len(novels)} novels total")
 
         return sorted(novels, key=lambda x: x.title.lower())
 
@@ -221,12 +249,15 @@ class NovelDiscoveryService:
             novel for novel in novels if novel.modified_at and novel.modified_at > date
         ]
 
-    def _analyze_novel_directory(self, directory: Path) -> Optional[NovelInfo]:
+    def _analyze_novel_directory(
+        self, directory: Path, progress_callback=None
+    ) -> Optional[NovelInfo]:
         """
         Analyze a directory to determine if it contains a novel.
 
         Args:
             directory: Directory to analyze
+            progress_callback: Optional callback function to report progress
 
         Returns:
             NovelInfo if valid novel directory, None otherwise
@@ -239,6 +270,9 @@ class NovelDiscoveryService:
         # Use the first markdown file found (typically novel.md)
         markdown_file = markdown_files[0]
 
+        if progress_callback:
+            progress_callback(f"Reading markdown file: {markdown_file.name}")
+
         # Extract metadata from markdown file
         metadata = self._extract_metadata_from_markdown(markdown_file)
         if not metadata:
@@ -248,6 +282,8 @@ class NovelDiscoveryService:
         markdown_stat = markdown_file.stat()
 
         # Look for EPUB file
+        if progress_callback:
+            progress_callback(f"Checking for EPUB files...")
         epub_files = list(directory.glob("*.epub"))
         epub_file = epub_files[0] if epub_files else None
         epub_size = epub_file.stat().st_size if epub_file else None
@@ -256,6 +292,8 @@ class NovelDiscoveryService:
         )
 
         # Look for cover image
+        if progress_callback:
+            progress_callback(f"Checking for cover images...")
         cover_patterns = ["cover.*", "*.jpg", "*.jpeg", "*.png", "*.webp"]
         cover_file = None
         for pattern in cover_patterns:
@@ -325,6 +363,18 @@ class NovelDiscoveryService:
                 if not metadata:
                     metadata = {}
 
+                # Extract status information from content after YAML frontmatter
+                content_after_yaml = header_content[end_match.end() :]
+                status_info = self._extract_status_from_content(content_after_yaml)
+                if status_info:
+                    # Update metadata with status from content if not already present
+                    if "status" not in metadata and status_info.get("status"):
+                        metadata["status"] = status_info["status"]
+                    if "total_chapters" not in metadata and status_info.get(
+                        "total_chapters"
+                    ):
+                        metadata["total_chapters"] = status_info["total_chapters"]
+
                 # For chapter counting, read the file in chunks to avoid memory issues
                 f.seek(0)
                 chapter_count = 0
@@ -353,8 +403,11 @@ class NovelDiscoveryService:
                     if count > chapter_count:
                         chapter_count = count
 
-                if chapter_count > 0:
+                # Use content-extracted chapter count if available, otherwise use regex count
+                if chapter_count > 0 and "total_chapters" not in metadata:
                     metadata["chapter_count"] = chapter_count
+                elif "total_chapters" in metadata:
+                    metadata["chapter_count"] = metadata["total_chapters"]
 
                 # For word count, estimate based on file size to avoid reading entire file
                 file_size = markdown_file.stat().st_size
@@ -470,3 +523,74 @@ class NovelDiscoveryService:
             logger = logging.getLogger(__name__)
             logger.debug(f"Failed to convert record to NovelInfo: {e}")
             return None
+
+    def _extract_status_from_content(self, content: str) -> Dict[str, Any]:
+        """
+        Extract status and other metadata from markdown content.
+
+        This looks for status information that appears after YAML frontmatter
+        but before the chapter listings.
+
+        Args:
+            content: Markdown content after YAML frontmatter
+
+        Returns:
+            Dictionary with extracted status information
+        """
+        status_info = {}
+
+        try:
+            # Look for status patterns in the first few lines after YAML
+            lines = content.split("\n")[:20]  # Check first 20 lines
+
+            for line in lines:
+                line = line.strip().lower()
+
+                # Look for status indicators
+                if "status:" in line or "novel status:" in line:
+                    # Extract status value
+                    if ":" in line:
+                        status_part = line.split(":", 1)[1].strip()
+                        # Clean up common status values
+                        if "complet" in status_part:
+                            status_info["status"] = "completed"
+                        elif "ongoing" in status_part or "progress" in status_part:
+                            status_info["status"] = "ongoing"
+                        elif "hiatus" in status_part or "pause" in status_part:
+                            status_info["status"] = "hiatus"
+                        elif "dropped" in status_part or "abandon" in status_part:
+                            status_info["status"] = "dropped"
+                        else:
+                            status_info["status"] = status_part
+
+                # Look for chapter count indicators
+                elif "chapters:" in line or "total chapters:" in line:
+                    if ":" in line:
+                        chapter_part = line.split(":", 1)[1].strip()
+                        # Extract number from the text
+                        import re
+
+                        numbers = re.findall(r"\d+", chapter_part)
+                        if numbers:
+                            status_info["total_chapters"] = int(numbers[0])
+
+                # Look for other common patterns
+                elif line.startswith("**status"):
+                    # Handle **Status: Completed** format
+                    if ":" in line:
+                        status_part = (
+                            line.split(":", 1)[1].strip().replace("*", "").lower()
+                        )
+                        if "complet" in status_part:
+                            status_info["status"] = "completed"
+                        elif "ongoing" in status_part:
+                            status_info["status"] = "ongoing"
+
+                # Stop at chapter headings
+                elif line.startswith("#") and ("chapter" in line or "prologue" in line):
+                    break
+
+        except Exception as e:
+            logger.debug(f"Error extracting status from content: {e}")
+
+        return status_info

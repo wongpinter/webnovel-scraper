@@ -212,7 +212,11 @@ class NovelRecord(Base):
         self.updated_at = datetime.now()
 
     def __repr__(self) -> str:
-        return f"<NovelRecord(id={self.id}, title='{self.title}', author='{self.author}', status='{self.scraping_status}')>"
+        try:
+            return f"<NovelRecord(id={self.id}, title='{self.title}', author='{self.author}', status='{self.scraping_status}')>"
+        except:
+            # Handle detached instances
+            return f"<NovelRecord(detached)>"
 
     # Define table arguments with indexes
     __table_args__ = (

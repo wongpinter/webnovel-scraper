@@ -873,6 +873,54 @@ def generate_epub(
                     console.print(
                         "[yellow]Warning: EPUB file path may be incorrect[/yellow]"
                     )
+
+            # Update database if enabled
+            if user_preferences and user_preferences.enable_database:
+                try:
+                    from datetime import datetime
+
+                    from wn_dl.core.novel_database_service import NovelDatabaseService
+
+                    db_service = NovelDatabaseService(user_preferences.database_path)
+
+                    # Find the novel record by directory path
+                    novel_directory = input_file.parent
+                    existing_novel = db_service.get_novel_by_directory(
+                        str(novel_directory)
+                    )
+
+                    if existing_novel:
+                        # Update EPUB information
+                        epub_size = (
+                            epub_path.stat().st_size if epub_path.exists() else None
+                        )
+                        update_data = {
+                            "has_epub": True,
+                            "epub_file_path": str(epub_path),
+                            "epub_file_size": epub_size,
+                            "scraping_end_time": datetime.utcnow(),  # EPUB creation time
+                        }
+
+                        success = db_service.update_novel(
+                            existing_novel.id, **update_data
+                        )
+                        if success and not silent:
+                            console.print(
+                                "[blue]📊 Database updated with EPUB information[/blue]"
+                            )
+                    else:
+                        if not silent:
+                            console.print(
+                                "[yellow]⚠️ Novel not found in database - skipping database update[/yellow]"
+                            )
+
+                    db_service.close()
+
+                except Exception as e:
+                    if not silent:
+                        console.print(
+                            f"[yellow]⚠️ Failed to update database: {e}[/yellow]"
+                        )
         else:
             if not silent:
                 console.print("[red]❌ Failed to generate EPUB[/red]")
@@ -1956,8 +2004,76 @@ def sync_database(ctx, directory: Optional[Path], cleanup: bool):
 
         console.print(f"[blue]Syncing database with {directory}...[/blue]")
 
-        # Sync from filesystem
-        stats = db_service.sync_from_filesystem(str(directory))
+        # Sync from filesystem with progress
+        from rich.progress import (
+            BarColumn,
+            Progress,
+            SpinnerColumn,
+            TaskProgressColumn,
+            TextColumn,
+        )
+
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TaskProgressColumn(),
+            console=console,
+            transient=True,
+        ) as progress:
+            # Create progress tracking variables
+            current_task = None
+            total_novels = 0
+
+            def progress_callback(msg: str):
+                nonlocal current_task, total_novels
+
+                # Extract progress information from message
+                if "Processing" in msg and "/" in msg:
+                    # Extract current/total from "Processing X/Y: Title"
+                    try:
+                        parts = msg.split(":")
+                        if len(parts) >= 2:
+                            progress_part = parts[0].strip()
+                            title_part = parts[1].strip()
+
+                            # Extract numbers from "Processing X/Y"
+                            if "Processing" in progress_part:
+                                numbers = progress_part.split("Processing")[1].strip()
+                                if "/" in numbers:
+                                    current, total = numbers.split("/")
+                                    current = int(current.strip())
+                                    total = int(total.strip())
+
+                                    # Create or update progress task
+                                    if current_task is None:
+                                        current_task = progress.add_task(
+                                            f"Syncing novels", total=total
+                                        )
+                                        total_novels = total
+
+                                    # Update progress
+                                    progress.update(
+                                        current_task,
+                                        completed=current,
+                                        description=f"Processing: {title_part[:50]}...",
+                                    )
+                    except (ValueError, IndexError):
+                        # Fallback to simple status update
+                        if current_task is None:
+                            current_task = progress.add_task(msg, total=None)
+                        else:
+                            progress.update(current_task, description=msg)
+                else:
+                    # Handle other status messages
+                    if current_task is None:
+                        current_task = progress.add_task(msg, total=None)
+                    else:
+                        progress.update(current_task, description=msg)
+
+            stats = db_service.sync_from_filesystem(
+                str(directory), progress_callback=progress_callback
+            )
 
         # Cleanup orphaned records if requested
         cleaned_count = 0
@@ -2141,12 +2257,12 @@ def manage_migrations(ctx, status: bool):
             console.print(f"Applied: {migration_status['applied_count']}")
             console.print(f"Pending: {migration_status['pending_count']}")
 
-            if migration_status['current_version']:
+            if migration_status["current_version"]:
                 console.print(f"Current version: {migration_status['current_version']}")
 
-            if migration_status['pending_versions']:
+            if migration_status["pending_versions"]:
                 console.print("\n[yellow]🔄 Pending migrations:[/yellow]")
-                for version in migration_status['pending_versions']:
+                for version in migration_status["pending_versions"]:
                     console.print(f"  • {version}")
             else:
                 console.print("\n[green]✅ All migrations applied[/green]")
@@ -2155,11 +2271,15 @@ def manage_migrations(ctx, status: bool):
             console.print("[blue]🔄 Running database migrations...[/blue]")
             stats = migrator.migrate()
 
-            if stats['applied'] > 0:
-                console.print(f"[green]✅ Applied {stats['applied']} migrations[/green]")
-            if stats['failed'] > 0:
-                console.print(f"[red]❌ Failed to apply {stats['failed']} migrations[/red]")
-            if stats['pending'] == 0:
+            if stats["applied"] > 0:
+                console.print(
+                    f"[green]✅ Applied {stats['applied']} migrations[/green]"
+                )
+            if stats["failed"] > 0:
+                console.print(
+                    f"[red]❌ Failed to apply {stats['failed']} migrations[/red]"
+                )
+            if stats["pending"] == 0:
                 console.print("[green]✅ No pending migrations[/green]")
 
         db_service.close()
