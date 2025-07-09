@@ -616,53 +616,111 @@ class BaseNovelScraper(ABC):
         paragraphs = content.split("\n\n")[:search_paragraphs]
         content_to_search = "\n\n".join(paragraphs)
 
-        # Pattern 1: "Chapter XXX – Title" or "Chapter XXX - Title"
-        pattern1 = rf"Chapter\s+{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)"
-        match1 = re.search(pattern1, content_to_search, re.IGNORECASE | re.MULTILINE)
-        if match1:
-            extracted_title = match1.group(1).strip()
-            if extracted_title and len(extracted_title) > 1:
-                # Clean up the extracted title
-                extracted_title = re.sub(r"\s+", " ", extracted_title)
-                extracted_title = extracted_title.strip(".,!?")
-                # Don't extract if it's just the chapter number again
-                if extracted_title.lower() != f"chapter {chapter_num}".lower():
+        # Enhanced Pattern 1: "Chapter XXX – Title" with various separators and formats
+        pattern1_variants = [
+            # Standard dash/em-dash patterns
+            rf"Chapter\s+{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)",
+            # With parentheses around chapter number
+            rf"Chapter\s*\(\s*{re.escape(chapter_num)}\s*\)\s*[–—-]\s*(.+?)(?:\n|$)",
+            # With brackets around chapter number
+            rf"Chapter\s*\[\s*{re.escape(chapter_num)}\s*\]\s*[–—-]\s*(.+?)(?:\n|$)",
+            # With period after chapter number
+            rf"Chapter\s+{re.escape(chapter_num)}\.\s*[–—-]\s*(.+?)(?:\n|$)",
+            # Multiple spaces or tabs
+            rf"Chapter\s+{re.escape(chapter_num)}\s*[–—-]\s+(.+?)(?:\n|$)",
+        ]
+
+        for pattern in pattern1_variants:
+            match = re.search(pattern, content_to_search, re.IGNORECASE | re.MULTILINE)
+            if match:
+                extracted_title = self._clean_extracted_title(
+                    match.group(1), chapter_num
+                )
+                if extracted_title:
                     logger.debug(
-                        f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
+                        f"Enhanced title from content (pattern 1): '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
                     )
                     return f"Chapter {chapter_num} - {extracted_title}"
 
-        # Pattern 2: "Chapter XXX: Title"
-        pattern2 = rf"Chapter\s+{re.escape(chapter_num)}\s*:\s*(.+?)(?:\n|$)"
-        match2 = re.search(pattern2, content_to_search, re.IGNORECASE | re.MULTILINE)
-        if match2:
-            extracted_title = match2.group(1).strip()
-            if extracted_title and len(extracted_title) > 1:
-                extracted_title = re.sub(r"\s+", " ", extracted_title)
-                extracted_title = extracted_title.strip(".,!?")
-                # Don't extract if it's just the chapter number again
-                if extracted_title.lower() != f"chapter {chapter_num}".lower():
+        # Enhanced Pattern 2: "Chapter XXX: Title" with various colon formats
+        pattern2_variants = [
+            # Standard colon pattern
+            rf"Chapter\s+{re.escape(chapter_num)}\s*:\s*(.+?)(?:\n|$)",
+            # With parentheses around chapter number
+            rf"Chapter\s*\(\s*{re.escape(chapter_num)}\s*\)\s*:\s*(.+?)(?:\n|$)",
+            # With brackets around chapter number
+            rf"Chapter\s*\[\s*{re.escape(chapter_num)}\s*\]\s*:\s*(.+?)(?:\n|$)",
+            # With period after chapter number
+            rf"Chapter\s+{re.escape(chapter_num)}\.\s*:\s*(.+?)(?:\n|$)",
+            # Double colon
+            rf"Chapter\s+{re.escape(chapter_num)}\s*::\s*(.+?)(?:\n|$)",
+        ]
+
+        for pattern in pattern2_variants:
+            match = re.search(pattern, content_to_search, re.IGNORECASE | re.MULTILINE)
+            if match:
+                extracted_title = self._clean_extracted_title(
+                    match.group(1), chapter_num
+                )
+                if extracted_title:
                     logger.debug(
-                        f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num}: {extracted_title}'"
+                        f"Enhanced title from content (pattern 2): '{current_title}' -> 'Chapter {chapter_num}: {extracted_title}'"
                     )
                     return f"Chapter {chapter_num}: {extracted_title}"
 
-        # Pattern 3: "XXX – Title" or "XXX - Title" (just number)
-        pattern3 = rf"^{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)"
-        match3 = re.search(pattern3, content_to_search, re.MULTILINE)
-        if match3:
-            extracted_title = match3.group(1).strip()
-            if extracted_title and len(extracted_title) > 1:
-                extracted_title = re.sub(r"\s+", " ", extracted_title)
-                extracted_title = extracted_title.strip(".,!?")
-                # Don't extract if it's just the chapter number again
-                if extracted_title.lower() != f"chapter {chapter_num}".lower():
+        # Enhanced Pattern 3: Number-only patterns with various formats
+        pattern3_variants = [
+            # Standard number with dash
+            rf"^{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)",
+            # Number with colon
+            rf"^{re.escape(chapter_num)}\s*:\s*(.+?)(?:\n|$)",
+            # Number with period
+            rf"^{re.escape(chapter_num)}\.\s*(.+?)(?:\n|$)",
+            # Number with parentheses
+            rf"^\({re.escape(chapter_num)}\)\s*(.+?)(?:\n|$)",
+            # Number with brackets
+            rf"^\[{re.escape(chapter_num)}\]\s*(.+?)(?:\n|$)",
+            # Number with double dash
+            rf"^{re.escape(chapter_num)}\s*--\s*(.+?)(?:\n|$)",
+        ]
+
+        for pattern in pattern3_variants:
+            match = re.search(pattern, content_to_search, re.MULTILINE)
+            if match:
+                extracted_title = self._clean_extracted_title(
+                    match.group(1), chapter_num
+                )
+                if extracted_title:
                     logger.debug(
-                        f"Enhanced title from content: '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
+                        f"Enhanced title from content (pattern 3): '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
                     )
                     return f"Chapter {chapter_num} - {extracted_title}"
 
-        # Pattern 4: Look for actual title lines (very strict criteria)
+        # New Pattern 4: Alternative chapter formats
+        pattern4_variants = [
+            # "Ch XXX - Title" or "Ch. XXX - Title"
+            rf"Ch\.?\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+            # "Episode XXX - Title"
+            rf"Episode\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+            # "Part XXX - Title"
+            rf"Part\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+            # "Volume X Chapter Y - Title" (extract just the title part)
+            rf"Volume\s+\d+\s+Chapter\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+        ]
+
+        for pattern in pattern4_variants:
+            match = re.search(pattern, content_to_search, re.IGNORECASE | re.MULTILINE)
+            if match:
+                extracted_title = self._clean_extracted_title(
+                    match.group(1), chapter_num
+                )
+                if extracted_title:
+                    logger.debug(
+                        f"Enhanced title from content (pattern 4): '{current_title}' -> 'Chapter {chapter_num} - {extracted_title}'"
+                    )
+                    return f"Chapter {chapter_num} - {extracted_title}"
+
+        # Pattern 5: Look for actual title lines (very strict criteria)
         first_paragraph = paragraphs[0] if paragraphs else ""
         lines = first_paragraph.split("\n")
 
@@ -750,6 +808,69 @@ class BaseNovelScraper(ABC):
 
         # No better title found, return original
         return current_title
+
+    def _clean_extracted_title(self, raw_title: str, chapter_num: str) -> Optional[str]:
+        """
+        Clean and validate an extracted title.
+
+        Args:
+            raw_title: Raw extracted title text
+            chapter_num: Chapter number for validation
+
+        Returns:
+            Cleaned title or None if invalid
+        """
+        if not raw_title:
+            return None
+
+        # Basic cleanup
+        extracted_title = raw_title.strip()
+
+        # Remove excessive whitespace
+        extracted_title = re.sub(r"\s+", " ", extracted_title)
+
+        # Remove trailing punctuation that's not part of the title
+        extracted_title = extracted_title.strip(".,!?;")
+
+        # Must have reasonable length
+        if len(extracted_title) < 2 or len(extracted_title) > 100:
+            return None
+
+        # Don't extract if it's just the chapter number again
+        if extracted_title.lower() in [
+            f"chapter {chapter_num}",
+            chapter_num,
+            f"ch {chapter_num}",
+            f"ch. {chapter_num}",
+            f"episode {chapter_num}",
+            f"part {chapter_num}",
+        ]:
+            return None
+
+        # Remove common prefixes that got captured
+        prefixes_to_remove = [
+            r"^chapter\s+\d+\s*[–—-:]\s*",
+            r"^ch\.?\s+\d+\s*[–—-:]\s*",
+            r"^episode\s+\d+\s*[–—-:]\s*",
+            r"^part\s+\d+\s*[–—-:]\s*",
+        ]
+
+        for prefix in prefixes_to_remove:
+            extracted_title = re.sub(
+                prefix, "", extracted_title, flags=re.IGNORECASE
+            ).strip()
+
+        # Final validation - must not be empty after cleanup
+        if not extracted_title or len(extracted_title) < 2:
+            return None
+
+        # Remove quotes if the entire title is quoted
+        if (extracted_title.startswith('"') and extracted_title.endswith('"')) or (
+            extracted_title.startswith("'") and extracted_title.endswith("'")
+        ):
+            extracted_title = extracted_title[1:-1].strip()
+
+        return extracted_title if extracted_title else None
 
     # Abstract methods that must be implemented by subclasses
 

@@ -588,6 +588,130 @@ async def _scrape_async(
         sys.exit(1)
 
 
+@cli.command("resume")
+@click.option(
+    "--progress-file",
+    "-p",
+    help="Path to progress file to resume from",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--quiet",
+    "-q",
+    is_flag=True,
+    help="Suppress progress output",
+)
+@click.option(
+    "--verbose",
+    "-v",
+    is_flag=True,
+    help="Enable verbose output",
+)
+@click.pass_context
+def resume_scraping(ctx, progress_file: Path, quiet: bool, verbose: bool):
+    """Resume interrupted novel scraping from a progress file."""
+    try:
+        from wn_dl.core.processor import NovelProcessor
+
+        # Set up logging
+        if verbose:
+            logging.basicConfig(level=logging.DEBUG)
+        elif not quiet:
+            logging.basicConfig(level=logging.INFO)
+        else:
+            logging.basicConfig(level=logging.WARNING)
+
+        # Initialize processor
+        processor = NovelProcessor()
+
+        if not quiet:
+            console.print(f"[blue]Resuming from progress file: {progress_file}[/blue]")
+
+        # Set up progress tracking
+        progress_display = None
+        if not quiet:
+            from rich.progress import (
+                BarColumn,
+                Progress,
+                SpinnerColumn,
+                TaskProgressColumn,
+                TextColumn,
+            )
+
+            progress_display = Progress(
+                SpinnerColumn(),
+                TextColumn("[progress.description]{task.description}"),
+                BarColumn(),
+                TaskProgressColumn(),
+                console=console,
+                transient=False,
+            )
+            progress_display.start()
+
+            progress_task = progress_display.add_task("Resuming...", total=None)
+
+            def progress_callback(progress):
+                if progress_display and progress.total_chapters > 0:
+                    progress_display.update(
+                        progress_task,
+                        description=f"Processing chapters ({progress.completed_chapters}/{progress.total_chapters})",
+                        completed=progress.completed_chapters,
+                        total=progress.total_chapters,
+                    )
+
+            processor.add_progress_callback(progress_callback)
+
+        # Resume processing
+        async def run_resume():
+            return await processor.resume_processing(str(progress_file))
+
+        result = asyncio.run(run_resume())
+
+        # Stop progress display
+        if progress_display:
+            progress_display.stop()
+
+        # Display results
+        if result["success"]:
+            if not quiet:
+                console.print("\n[green]✅ Resume completed successfully![/green]")
+                console.print(
+                    f"[cyan]Total chapters:[/cyan] {result['total_chapters']}"
+                )
+                console.print(
+                    f"[cyan]Completed chapters:[/cyan] {result['completed_chapters']}"
+                )
+                console.print(
+                    f"[cyan]Failed chapters:[/cyan] {result['failed_chapters']}"
+                )
+
+                if result.get("generated_files"):
+                    console.print(f"[cyan]Generated files:[/cyan]")
+                    for file_path in result["generated_files"]:
+                        console.print(f"  • {file_path}")
+            else:
+                console.print(
+                    f"[green]✅ Resume completed - {result['completed_chapters']}/{result['total_chapters']} chapters[/green]"
+                )
+        else:
+            console.print(f"[red]❌ Resume failed: {result['error']}[/red]")
+            sys.exit(1)
+
+    except KeyboardInterrupt:
+        if progress_display:
+            progress_display.stop()
+        console.print("\n[yellow]⏹️  Resume interrupted by user[/yellow]")
+        sys.exit(1)
+    except Exception as e:
+        if progress_display:
+            progress_display.stop()
+        console.print(f"[red]💥 Unexpected error: {e}[/red]")
+        if verbose:
+            console.print_exception()
+        sys.exit(1)
+
+
 @cli.command("generate-epub")
 @click.option(
     "--input",
@@ -1510,6 +1634,90 @@ def info(check_pandoc: bool):
 def novels(ctx):
     """Manage scraped novels and EPUB generation."""
     pass
+
+
+@novels.command("migrate")
+@click.option(
+    "--status",
+    is_flag=True,
+    help="Show migration status without applying migrations",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Force apply migrations even if some fail",
+)
+@click.pass_context
+def migrate_database(ctx, status: bool, force: bool):
+    """Manage database migrations."""
+    try:
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Check if database is enabled
+        if not user_preferences or not user_preferences.enable_database:
+            console.print("[red]Database is not enabled in user preferences[/red]")
+            return
+
+        from wn_dl.core.database_migrations import create_migrator
+
+        # Create migrator
+        migrator = create_migrator(user_preferences.database_path)
+
+        if status:
+            # Show migration status
+            migration_status = migrator.get_migration_status()
+
+            console.print("\n[blue]📊 Database Migration Status[/blue]")
+
+            # Create status table
+            from rich.table import Table
+
+            table = Table(title="Migration Status")
+            table.add_column("Property", style="cyan")
+            table.add_column("Value", style="green")
+
+            table.add_row("Total Migrations", str(migration_status["total_migrations"]))
+            table.add_row("Applied", str(migration_status["applied_count"]))
+            table.add_row("Pending", str(migration_status["pending_count"]))
+            table.add_row(
+                "Current Version", migration_status["current_version"] or "None"
+            )
+
+            console.print(table)
+
+            # Show pending migrations
+            if migration_status["pending_versions"]:
+                console.print("\n[yellow]📋 Pending Migrations:[/yellow]")
+                for version in migration_status["pending_versions"]:
+                    migration = migrator.migrations[version]
+                    console.print(f"  • {version}: {migration.name}")
+                    console.print(f"    {migration.description}")
+            else:
+                console.print("\n[green]✅ All migrations are up to date[/green]")
+
+        else:
+            # Apply migrations
+            console.print("[blue]🔄 Applying database migrations...[/blue]")
+
+            stats = migrator.migrate()
+
+            if stats["applied"] > 0:
+                console.print(
+                    f"[green]✅ Applied {stats['applied']} migrations successfully[/green]"
+                )
+
+            if stats["failed"] > 0:
+                console.print(f"[red]❌ {stats['failed']} migrations failed[/red]")
+                if not force:
+                    sys.exit(1)
+
+            if stats["pending"] == 0:
+                console.print("[green]✅ Database is up to date[/green]")
+
+    except Exception as e:
+        console.print(f"[red]Error managing migrations: {e}[/red]")
+        sys.exit(1)
 
 
 @novels.command("list")

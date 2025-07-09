@@ -39,9 +39,25 @@ class ImageProcessor:
         self.quality = self.config.get("quality", 85)
         self.format = self.config.get("format", "JPEG")
         self.create_placeholder = self.config.get("create_placeholder", True)
+        # Enhanced placeholder configuration
         self.placeholder_color = self.config.get("placeholder_color", "#2c3e50")
         self.placeholder_text_color = self.config.get(
             "placeholder_text_color", "#ecf0f1"
+        )
+        self.placeholder_style = self.config.get(
+            "placeholder_style", "gradient"
+        )  # gradient, solid, pattern
+        self.placeholder_gradient_colors = self.config.get(
+            "placeholder_gradient_colors", ["#2c3e50", "#34495e", "#3498db"]
+        )
+        self.placeholder_border = self.config.get("placeholder_border", True)
+        self.placeholder_border_color = self.config.get(
+            "placeholder_border_color", "#ecf0f1"
+        )
+        self.placeholder_border_width = self.config.get("placeholder_border_width", 4)
+        self.placeholder_author_text = self.config.get("placeholder_author_text", True)
+        self.placeholder_decorative_elements = self.config.get(
+            "placeholder_decorative_elements", True
         )
 
         # Create cloudscraper session for image downloads
@@ -120,15 +136,20 @@ class ImageProcessor:
             return None
 
     async def create_placeholder_cover(
-        self, output_dir: Path, novel_title: str, filename: Optional[str] = None
+        self,
+        output_dir: Path,
+        novel_title: str,
+        filename: Optional[str] = None,
+        author: Optional[str] = None,
     ) -> Optional[str]:
         """
-        Create a placeholder cover image.
+        Create an enhanced placeholder cover image with customizable design.
 
         Args:
             output_dir: Directory to save the placeholder
             novel_title: Title of the novel
             filename: Optional custom filename
+            author: Optional author name to include
 
         Returns:
             Path to the placeholder image file or None if failed
@@ -145,17 +166,25 @@ class ImageProcessor:
 
             output_path = output_dir / filename
 
-            # Create placeholder image
-            image = Image.new("RGB", self.target_size, self.placeholder_color)
+            # Create enhanced placeholder image
+            image = self._create_enhanced_background()
             draw = ImageDraw.Draw(image)
 
-            # Add title text
-            self._add_text_to_image(draw, novel_title, image.size)
+            # Add border if enabled
+            if self.placeholder_border:
+                self._add_border(draw, image.size)
+
+            # Add decorative elements if enabled
+            if self.placeholder_decorative_elements:
+                self._add_decorative_elements(draw, image.size)
+
+            # Add title text with enhanced styling
+            self._add_enhanced_text_to_image(draw, novel_title, image.size, author)
 
             # Save image
             image.save(output_path, self.format, quality=self.quality, optimize=True)
 
-            logger.info(f"Created placeholder cover: {output_path}")
+            logger.info(f"Created enhanced placeholder cover: {output_path}")
             return str(output_path)
 
         except Exception as e:
@@ -305,6 +334,283 @@ class ImageProcessor:
 
         except Exception as e:
             logger.debug(f"Error adding text to image: {e}")
+
+    def _create_enhanced_background(self) -> Image.Image:
+        """
+        Create an enhanced background for placeholder covers.
+
+        Returns:
+            PIL Image with enhanced background
+        """
+        if self.placeholder_style == "gradient":
+            return self._create_gradient_background()
+        elif self.placeholder_style == "pattern":
+            return self._create_pattern_background()
+        else:
+            # Default solid background
+            return Image.new("RGB", self.target_size, self.placeholder_color)
+
+    def _create_gradient_background(self) -> Image.Image:
+        """Create a gradient background."""
+        image = Image.new("RGB", self.target_size)
+        draw = ImageDraw.Draw(image)
+
+        # Convert hex colors to RGB
+        colors = []
+        for color in self.placeholder_gradient_colors:
+            if color.startswith("#"):
+                colors.append(tuple(int(color[i : i + 2], 16) for i in (1, 3, 5)))
+            else:
+                colors.append((44, 62, 80))  # Default fallback
+
+        # Create vertical gradient
+        height = self.target_size[1]
+        for y in range(height):
+            # Calculate which colors to interpolate between
+            position = y / height
+            segment_size = 1.0 / (len(colors) - 1)
+            segment = int(position / segment_size)
+
+            if segment >= len(colors) - 1:
+                color = colors[-1]
+            else:
+                # Interpolate between two colors
+                local_pos = (position - segment * segment_size) / segment_size
+                color1 = colors[segment]
+                color2 = colors[segment + 1]
+
+                color = tuple(
+                    int(color1[i] + (color2[i] - color1[i]) * local_pos)
+                    for i in range(3)
+                )
+
+            draw.line([(0, y), (self.target_size[0], y)], fill=color)
+
+        return image
+
+    def _create_pattern_background(self) -> Image.Image:
+        """Create a pattern background."""
+        image = Image.new("RGB", self.target_size, self.placeholder_color)
+        draw = ImageDraw.Draw(image)
+
+        # Create a subtle geometric pattern
+        pattern_size = 40
+        for x in range(0, self.target_size[0], pattern_size):
+            for y in range(0, self.target_size[1], pattern_size):
+                # Alternate pattern
+                if (x // pattern_size + y // pattern_size) % 2 == 0:
+                    # Draw a subtle diamond
+                    points = [
+                        (x + pattern_size // 2, y),
+                        (x + pattern_size, y + pattern_size // 2),
+                        (x + pattern_size // 2, y + pattern_size),
+                        (x, y + pattern_size // 2),
+                    ]
+                    # Use a slightly lighter color for the pattern
+                    pattern_color = tuple(
+                        min(255, c + 10)
+                        for c in tuple(
+                            int(self.placeholder_color[i : i + 2], 16)
+                            for i in (1, 3, 5)
+                        )
+                    )
+                    draw.polygon(points, fill=pattern_color)
+
+        return image
+
+    def _add_border(self, draw: ImageDraw.Draw, image_size: Tuple[int, int]) -> None:
+        """Add a decorative border to the image."""
+        width, height = image_size
+        border_width = self.placeholder_border_width
+
+        # Draw border rectangle
+        draw.rectangle(
+            [border_width, border_width, width - border_width, height - border_width],
+            outline=self.placeholder_border_color,
+            width=border_width,
+        )
+
+    def _add_decorative_elements(
+        self, draw: ImageDraw.Draw, image_size: Tuple[int, int]
+    ) -> None:
+        """Add decorative elements to the placeholder."""
+        width, height = image_size
+
+        # Add corner decorations
+        corner_size = 30
+        decoration_color = self.placeholder_text_color
+
+        # Top-left corner
+        draw.line([(20, 20), (20 + corner_size, 20)], fill=decoration_color, width=2)
+        draw.line([(20, 20), (20, 20 + corner_size)], fill=decoration_color, width=2)
+
+        # Top-right corner
+        draw.line(
+            [(width - 20 - corner_size, 20), (width - 20, 20)],
+            fill=decoration_color,
+            width=2,
+        )
+        draw.line(
+            [(width - 20, 20), (width - 20, 20 + corner_size)],
+            fill=decoration_color,
+            width=2,
+        )
+
+        # Bottom-left corner
+        draw.line(
+            [(20, height - 20 - corner_size), (20, height - 20)],
+            fill=decoration_color,
+            width=2,
+        )
+        draw.line(
+            [(20, height - 20), (20 + corner_size, height - 20)],
+            fill=decoration_color,
+            width=2,
+        )
+
+        # Bottom-right corner
+        draw.line(
+            [(width - 20 - corner_size, height - 20), (width - 20, height - 20)],
+            fill=decoration_color,
+            width=2,
+        )
+        draw.line(
+            [(width - 20, height - 20 - corner_size), (width - 20, height - 20)],
+            fill=decoration_color,
+            width=2,
+        )
+
+    def _add_enhanced_text_to_image(
+        self,
+        draw: ImageDraw.Draw,
+        title: str,
+        image_size: Tuple[int, int],
+        author: Optional[str] = None,
+    ) -> None:
+        """
+        Add enhanced text with better typography and layout.
+
+        Args:
+            draw: ImageDraw object
+            title: Novel title
+            image_size: Size of the image
+            author: Optional author name
+        """
+        try:
+            width, height = image_size
+
+            # Calculate available text area (accounting for borders and decorations)
+            text_margin = 60
+            text_width = width - (text_margin * 2)
+            text_height = height - (text_margin * 2)
+
+            # Try to get better fonts with fallbacks
+            title_font = self._get_font(min(width, height) // 15, bold=True)
+            author_font = self._get_font(min(width, height) // 25, bold=False)
+
+            # Calculate title layout
+            wrapped_title = self._wrap_text(title, title_font, text_width)
+            title_bbox = draw.multiline_textbbox((0, 0), wrapped_title, font=title_font)
+            title_text_height = title_bbox[3] - title_bbox[1]
+
+            # Calculate author layout if provided
+            author_text_height = 0
+            wrapped_author = ""
+            if author and self.placeholder_author_text:
+                wrapped_author = f"by {author}"
+                author_bbox = draw.multiline_textbbox(
+                    (0, 0), wrapped_author, font=author_font
+                )
+                author_text_height = author_bbox[3] - author_bbox[1]
+
+            # Calculate vertical positioning
+            total_text_height = title_text_height + (
+                author_text_height + 20 if author_text_height > 0 else 0
+            )
+            start_y = (height - total_text_height) // 2
+
+            # Draw title with shadow effect
+            title_x = width // 2
+            title_y = start_y
+
+            # Shadow
+            shadow_offset = 2
+            draw.multiline_text(
+                (title_x + shadow_offset, title_y + shadow_offset),
+                wrapped_title,
+                fill=(0, 0, 0, 128),  # Semi-transparent black shadow
+                font=title_font,
+                anchor="mt",
+                align="center",
+            )
+
+            # Main title text
+            draw.multiline_text(
+                (title_x, title_y),
+                wrapped_title,
+                fill=self.placeholder_text_color,
+                font=title_font,
+                anchor="mt",
+                align="center",
+            )
+
+            # Draw author if provided
+            if author and self.placeholder_author_text and author_text_height > 0:
+                author_y = title_y + title_text_height + 20
+
+                # Author text with subtle styling
+                author_color = tuple(
+                    max(0, c - 40)
+                    for c in tuple(
+                        int(self.placeholder_text_color[i : i + 2], 16)
+                        for i in (1, 3, 5)
+                    )
+                )
+
+                draw.multiline_text(
+                    (title_x, author_y),
+                    wrapped_author,
+                    fill=author_color,
+                    font=author_font,
+                    anchor="mt",
+                    align="center",
+                )
+
+        except Exception as e:
+            logger.debug(f"Error adding enhanced text to image: {e}")
+            # Fallback to simple text
+            self._add_text_to_image(draw, title, image_size)
+
+    def _get_font(self, size: int, bold: bool = False) -> ImageFont.ImageFont:
+        """
+        Get the best available font with fallbacks.
+
+        Args:
+            size: Font size
+            bold: Whether to use bold font
+
+        Returns:
+            ImageFont object
+        """
+        font_names = [
+            "arial.ttf" if not bold else "arialbd.ttf",
+            "DejaVuSans.ttf" if not bold else "DejaVuSans-Bold.ttf",
+            "liberation-sans.ttf" if not bold else "liberation-sans-bold.ttf",
+            "NotoSans-Regular.ttf" if not bold else "NotoSans-Bold.ttf",
+        ]
+
+        for font_name in font_names:
+            try:
+                return ImageFont.truetype(font_name, size)
+            except (OSError, IOError):
+                continue
+
+        # Final fallback to default font
+        try:
+            return ImageFont.load_default()
+        except:
+            # If even default fails, create a minimal font
+            return ImageFont.load_default()
 
     def _wrap_text(self, text: str, font: ImageFont.ImageFont, max_width: int) -> str:
         """

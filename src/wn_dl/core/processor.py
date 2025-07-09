@@ -729,6 +729,18 @@ class NovelProcessor:
             # Wait for chunk completion
             await asyncio.gather(*tasks, return_exceptions=True)
 
+            # Save progress after each chunk
+            if self.progress and hasattr(self, "_current_novel_url"):
+                progress_file = (
+                    novel_dir
+                    / f".progress_{self._sanitize_filename(self._current_novel_url)}.json"
+                )
+                try:
+                    self.save_progress(str(progress_file))
+                    logger.debug(f"Progress saved after chunk {i//chunk_size + 1}")
+                except Exception as e:
+                    logger.warning(f"Failed to save progress: {e}")
+
             # Provider-specific delay between chunks
             if i + chunk_size < len(chapter_list):
                 logger.debug(f"Waiting {delay_between_chunks}s before next chunk...")
@@ -772,9 +784,88 @@ class NovelProcessor:
         Returns:
             Processing results
         """
-        # TODO: Implement resume functionality
-        logger.warning("Resume functionality not yet implemented")
-        return {"success": False, "error": "Resume functionality not implemented"}
+        try:
+            import json
+            from datetime import datetime
+
+            # Load progress data
+            progress_path = Path(progress_file)
+            if not progress_path.exists():
+                return {
+                    "success": False,
+                    "error": f"Progress file not found: {progress_file}",
+                }
+
+            with open(progress_path, "r", encoding="utf-8") as f:
+                progress_data = json.load(f)
+
+            # Validate required fields
+            required_fields = ["novel_url", "total_chapters", "output_directory"]
+            for field in required_fields:
+                if field not in progress_data:
+                    return {
+                        "success": False,
+                        "error": f"Invalid progress file: missing {field}",
+                    }
+
+            # Restore processor configuration
+            if "processor_config" in progress_data:
+                config = progress_data["processor_config"]
+                self.max_workers = config.get("max_workers", self.max_workers)
+                self.chunk_size = config.get("chunk_size", self.chunk_size)
+
+            # Reconstruct progress object
+            self.progress = ScrapingProgress(
+                novel_url=progress_data["novel_url"],
+                total_chapters=progress_data["total_chapters"],
+                output_directory=progress_data["output_directory"],
+            )
+
+            # Restore progress state
+            self.progress.completed_chapters = progress_data.get(
+                "completed_chapters", 0
+            )
+            self.progress.failed_chapters = progress_data.get("failed_chapters", [])
+            self.progress.skipped_chapters = progress_data.get("skipped_chapters", [])
+            self.progress.error_count = progress_data.get("error_count", 0)
+            self.progress.last_error = progress_data.get("last_error")
+            self.progress.retry_count = progress_data.get("retry_count", 0)
+            self.progress.generated_files = progress_data.get("generated_files", [])
+
+            # Restore timestamps
+            if progress_data.get("start_time"):
+                self.progress.start_time = datetime.fromisoformat(
+                    progress_data["start_time"]
+                )
+            if progress_data.get("end_time"):
+                self.progress.end_time = datetime.fromisoformat(
+                    progress_data["end_time"]
+                )
+            if progress_data.get("last_update"):
+                self.progress.last_update = datetime.fromisoformat(
+                    progress_data["last_update"]
+                )
+            if progress_data.get("estimated_completion"):
+                self.progress.estimated_completion = datetime.fromisoformat(
+                    progress_data["estimated_completion"]
+                )
+
+            self.progress.chapters_per_minute = progress_data.get("chapters_per_minute")
+
+            # Set status to resuming
+            self.progress.status = ScrapingStatus.IN_PROGRESS
+            self.progress.last_update = datetime.now()
+
+            logger.info(
+                f"Resuming from progress: {self.progress.completed_chapters}/{self.progress.total_chapters} chapters completed"
+            )
+
+            # Resume processing with the loaded state
+            return await self._resume_processing_async()
+
+        except Exception as e:
+            logger.error(f"Failed to resume from progress: {e}")
+            return {"success": False, "error": f"Failed to resume: {str(e)}"}
 
     def save_progress(self, progress_file: str) -> bool:
         """
@@ -786,6 +877,167 @@ class NovelProcessor:
         Returns:
             True if saved successfully
         """
-        # TODO: Implement progress saving
-        logger.warning("Progress saving not yet implemented")
-        return False
+        if not self.progress:
+            logger.warning("No progress data to save")
+            return False
+
+        try:
+            import json
+            from datetime import datetime
+
+            # Convert progress to serializable format
+            progress_data = {
+                "novel_url": self.progress.novel_url,
+                "total_chapters": self.progress.total_chapters,
+                "completed_chapters": self.progress.completed_chapters,
+                "failed_chapters": self.progress.failed_chapters,
+                "skipped_chapters": self.progress.skipped_chapters,
+                "status": self.progress.status.value,
+                "start_time": (
+                    self.progress.start_time.isoformat()
+                    if self.progress.start_time
+                    else None
+                ),
+                "end_time": (
+                    self.progress.end_time.isoformat()
+                    if self.progress.end_time
+                    else None
+                ),
+                "last_update": self.progress.last_update.isoformat(),
+                "estimated_completion": (
+                    self.progress.estimated_completion.isoformat()
+                    if self.progress.estimated_completion
+                    else None
+                ),
+                "chapters_per_minute": self.progress.chapters_per_minute,
+                "error_count": self.progress.error_count,
+                "last_error": self.progress.last_error,
+                "retry_count": self.progress.retry_count,
+                "output_directory": self.progress.output_directory,
+                "generated_files": self.progress.generated_files,
+                "saved_at": datetime.now().isoformat(),
+                "processor_config": {
+                    "max_workers": self.max_workers,
+                    "chunk_size": self.chunk_size,
+                },
+            }
+
+            # Save to file
+            progress_path = Path(progress_file)
+            progress_path.parent.mkdir(parents=True, exist_ok=True)
+
+            with open(progress_path, "w", encoding="utf-8") as f:
+                json.dump(progress_data, f, indent=2, ensure_ascii=False)
+
+            logger.info(f"Progress saved to: {progress_path}")
+            return True
+
+        except Exception as e:
+            logger.error(f"Failed to save progress: {e}")
+            return False
+
+    async def _resume_processing_async(self) -> Dict[str, Any]:
+        """
+        Internal method to handle the actual resume processing logic.
+
+        Returns:
+            Processing results
+        """
+        try:
+            # Get scraper for the novel URL
+            scraper = await self._get_scraper(self.progress.novel_url)
+            if not scraper:
+                return {"success": False, "error": "No suitable scraper found for URL"}
+
+            async with scraper:
+                # Get fresh metadata and chapter list
+                logger.info("Refreshing novel metadata and chapter list...")
+                metadata = await scraper.get_novel_metadata(self.progress.novel_url)
+                if not metadata:
+                    return {
+                        "success": False,
+                        "error": "Failed to refresh novel metadata",
+                    }
+
+                chapter_list = await scraper.get_chapter_list(self.progress.novel_url)
+                if not chapter_list:
+                    return {"success": False, "error": "No chapters found"}
+
+                # Update total chapters if it has changed
+                if len(chapter_list) != self.progress.total_chapters:
+                    logger.info(
+                        f"Chapter count changed: {self.progress.total_chapters} -> {len(chapter_list)}"
+                    )
+                    self.progress.total_chapters = len(chapter_list)
+
+                # Determine output directory
+                output_path = Path(self.progress.output_directory)
+                novel_dir = output_path / self._sanitize_filename(metadata.title)
+
+                # Check existing chapters to determine what needs to be processed
+                existing_chapters = self.markdown_generator.get_existing_chapter_files(
+                    novel_dir
+                )
+
+                # Filter out chapters that are already completed
+                remaining_chapters = []
+                for i, chapter in enumerate(chapter_list):
+                    chapter_filename = f"chapter_{i+1:04d}.md"
+                    if chapter_filename not in existing_chapters:
+                        remaining_chapters.append(chapter)
+
+                logger.info(
+                    f"Found {len(existing_chapters)} existing chapters, {len(remaining_chapters)} remaining to process"
+                )
+
+                # Update progress with current state
+                self.progress.completed_chapters = len(existing_chapters)
+                self._notify_progress()
+
+                # Continue processing remaining chapters
+                if remaining_chapters:
+                    await self._process_chapters_individually(
+                        scraper, remaining_chapters, novel_dir, existing_chapters
+                    )
+
+                # Generate final output files
+                logger.info("Generating final output files...")
+                generated_files = []
+
+                # Generate markdown
+                markdown_path = (
+                    self.markdown_generator.compile_from_individual_chapters(
+                        metadata, novel_dir, None  # Cover path can be None for resume
+                    )
+                )
+                if markdown_path:
+                    generated_files.append(markdown_path)
+                    self.progress.generated_files = generated_files
+
+                # Mark as completed
+                self.progress.complete_scraping()
+                self._notify_progress()
+
+                # Update database if available
+                if self.db_service:
+                    try:
+                        self.db_service.mark_scraping_completed(self.progress.novel_url)
+                        logger.info("Updated database with completion status")
+                    except Exception as e:
+                        logger.warning(f"Failed to update database: {e}")
+
+                return {
+                    "success": True,
+                    "message": "Resume processing completed successfully",
+                    "generated_files": generated_files,
+                    "total_chapters": self.progress.total_chapters,
+                    "completed_chapters": self.progress.completed_chapters,
+                    "failed_chapters": len(self.progress.failed_chapters),
+                }
+
+        except Exception as e:
+            logger.error(f"Error during resume processing: {e}")
+            if self.progress:
+                self.progress.fail_scraping(str(e))
+                self._notify_progress()
+            return {"success": False, "error": f"Resume processing failed: {str(e)}"}
