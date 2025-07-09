@@ -375,33 +375,62 @@ class NovelDiscoveryService:
                     ):
                         metadata["total_chapters"] = status_info["total_chapters"]
 
-                # For chapter counting, read the file in chunks to avoid memory issues
+                # For chapter counting, read the entire file to ensure accurate pattern matching
                 f.seek(0)
                 chapter_count = 0
-                chunk_size = 1024 * 1024  # 1MB chunks
 
-                # Use simpler patterns that are less likely to cause regex issues
-                chapter_patterns = [
-                    rb"^## Chapter \d+",  # Level 2 headers (most common)
-                    rb"^# Chapter \d+",  # Level 1 headers
-                ]
+                try:
+                    # Read entire file content for accurate chapter counting
+                    content = f.read()
+                    if isinstance(content, str):
+                        content_bytes = content.encode("utf-8")
+                    else:
+                        content_bytes = content
 
-                for pattern in chapter_patterns:
+                    # Use patterns that match the actual chapter format in markdown files
+                    # The anchor pattern {#chapter-\d+} is the most reliable indicator
+                    chapter_patterns = [
+                        rb"{#chapter-\d+",  # Chapter anchors (most reliable, works for all formats)
+                        rb"^##.*{#chapter-\d+",  # Level 2 headers with chapter anchors
+                        rb"^#.*{#chapter-\d+",  # Level 1 headers with chapter anchors
+                        rb"^## Chapter \d+",  # Level 2 headers starting with "Chapter" (fallback)
+                        rb"^# Chapter \d+",  # Level 1 headers starting with "Chapter" (fallback)
+                    ]
+
+                    for pattern in chapter_patterns:
+                        matches = re.findall(pattern, content_bytes, re.MULTILINE)
+                        count = len(matches)
+                        if count > chapter_count:
+                            chapter_count = count
+
+                except MemoryError:
+                    # Fallback to chunk-based reading for very large files
                     f.seek(0)
-                    count = 0
-                    while True:
-                        chunk = f.read(chunk_size)
-                        if not chunk:
-                            break
-                        # Convert to bytes for faster regex
-                        chunk_bytes = (
-                            chunk.encode("utf-8") if isinstance(chunk, str) else chunk
-                        )
-                        matches = re.findall(pattern, chunk_bytes, re.MULTILINE)
-                        count += len(matches)
+                    chunk_size = 1024 * 1024  # 1MB chunks
+                    chapter_patterns = [
+                        rb"^##.*{#chapter-\d+",  # Level 2 headers with chapter anchors
+                        rb"^#.*{#chapter-\d+",  # Level 1 headers with chapter anchors
+                        rb"^## Chapter \d+",  # Level 2 headers starting with "Chapter"
+                        rb"^# Chapter \d+",  # Level 1 headers starting with "Chapter"
+                    ]
 
-                    if count > chapter_count:
-                        chapter_count = count
+                    for pattern in chapter_patterns:
+                        f.seek(0)
+                        count = 0
+                        while True:
+                            chunk = f.read(chunk_size)
+                            if not chunk:
+                                break
+                            chunk_bytes = (
+                                chunk.encode("utf-8")
+                                if isinstance(chunk, str)
+                                else chunk
+                            )
+                            matches = re.findall(pattern, chunk_bytes, re.MULTILINE)
+                            count += len(matches)
+
+                        if count > chapter_count:
+                            chapter_count = count
 
                 # Use content-extracted chapter count if available, otherwise use regex count
                 if chapter_count > 0 and "total_chapters" not in metadata:
