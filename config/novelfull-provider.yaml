@@ -64,7 +64,7 @@ chapter_discovery:
 
 # Chapter downloading settings
 chapter_downloading:
-  max_concurrent: 40 # Maximum concurrent chapter downloads
+  max_concurrent: 60 # Maximum concurrent chapter downloads
   chunk_size: 60 # Number of chapters to process in each chunk
   retry_failed: true # Retry failed chapter downloads
   max_retries: 3 # Maximum retries for failed chapters

@@ -19,6 +19,8 @@ from .epub_generator import EPUBGenerator
 from .image_processor import ImageProcessor
 from .markdown_generator import MarkdownGenerator
 from .models import ChapterData, NovelMetadata, ScrapingProgress, ScrapingStatus
+from .novel_database_service import NovelDatabaseService
+from .user_config import get_user_preferences
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +51,19 @@ class NovelProcessor:
         # Progress tracking
         self.progress: Optional[ScrapingProgress] = None
         self.progress_callbacks: List[Callable[[ScrapingProgress], None]] = []
+
+        # Initialize database service if enabled
+        self.user_preferences = get_user_preferences()
+        self.db_service = None
+        if self.user_preferences.enable_database:
+            try:
+                self.db_service = NovelDatabaseService(
+                    self.user_preferences.database_path
+                )
+                logger.info("Database service initialized for persistent storage")
+            except Exception as e:
+                logger.warning(f"Failed to initialize database service: {e}")
+                self.db_service = None
 
         logger.info(f"NovelProcessor initialized with max_workers: {self.max_workers}")
 
@@ -120,6 +135,19 @@ class NovelProcessor:
                         "error": f"Failed to create directory: {novel_dir}",
                     }
 
+                # Step 4.5: Save/update novel in database
+                if self.db_service:
+                    try:
+                        novel_record = self.db_service.create_or_update_novel(
+                            metadata, str(novel_dir)
+                        )
+                        self.db_service.mark_scraping_started(metadata.source_url)
+                        logger.info(
+                            f"Novel record created/updated in database: {novel_record.title}"
+                        )
+                    except Exception as e:
+                        logger.warning(f"Failed to save novel to database: {e}")
+
                 # Step 5: Check for existing chapters if resuming
                 existing_chapters = []
                 if resume_existing and save_individual_chapters:
@@ -138,6 +166,9 @@ class NovelProcessor:
                     output_directory=str(output_path),
                 )
                 self.progress.completed_chapters = len(existing_chapters)
+
+                # Store novel URL for database updates
+                self._current_novel_url = novel_url
                 self.progress.start_scraping()
                 self._notify_progress()
 
@@ -248,6 +279,35 @@ class NovelProcessor:
                     "individual_chapters": save_individual_chapters,
                 }
 
+                # Update database with completion status
+                if self.db_service:
+                    try:
+                        self.db_service.mark_scraping_completed(metadata.source_url)
+                        # Update file paths
+                        markdown_path = (
+                            str(novel_dir / f"{metadata.title}.md")
+                            if "markdown" in generated_files
+                            else None
+                        )
+                        epub_path = (
+                            str(novel_dir / f"{metadata.title}.epub")
+                            if "epub" in generated_files
+                            else None
+                        )
+                        self.db_service.update_file_paths(
+                            metadata.source_url,
+                            markdown_path=markdown_path,
+                            epub_path=epub_path,
+                            cover_path=cover_path,
+                        )
+                        logger.info(
+                            "Database updated with completion status and file paths"
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            f"Failed to update database with completion status: {e}"
+                        )
+
                 logger.info(
                     f"Enhanced novel processing completed successfully in {processing_time:.1f}s"
                 )
@@ -258,6 +318,17 @@ class NovelProcessor:
             if self.progress:
                 self.progress.fail_scraping(str(e))
                 self._notify_progress()
+
+            # Update database with failure status
+            if self.db_service and "metadata" in locals():
+                try:
+                    self.db_service.mark_scraping_failed(metadata.source_url, str(e))
+                    logger.info("Database updated with failure status")
+                except Exception as db_error:
+                    logger.warning(
+                        f"Failed to update database with failure status: {db_error}"
+                    )
+
             return {"success": False, "error": str(e)}
 
         finally:
@@ -607,6 +678,18 @@ class NovelProcessor:
                             logger.debug(
                                 f"Saved chapter {sequence_number}: {chapter_data.title}"
                             )
+
+                            # Update database progress
+                            if self.db_service and hasattr(self, "_current_novel_url"):
+                                try:
+                                    self.db_service.update_novel_by_url(
+                                        self._current_novel_url,
+                                        completed_chapters=self.progress.completed_chapters,
+                                        last_chapter_scraped=sequence_number,
+                                    )
+                                except Exception:
+                                    # Don't fail the whole process for database update errors
+                                    pass
                         else:
                             self.progress.fail_chapter(
                                 chapter_info["url"], "Failed to save chapter file"

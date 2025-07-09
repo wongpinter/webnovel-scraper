@@ -141,6 +141,65 @@ wn-dl generate-epub --input novel.md --use-ebooklib  # Force EbookLib
 wn-dl generate-epub --input novel.md --no-fallback   # Pandoc only
 ```
 
+## 📚 Novel Management
+
+### List Scraped Novels
+
+View all novels that have been scraped and their status:
+
+```bash
+# List all novels in default output directory
+wn-dl novels list
+
+# List novels in specific directory
+wn-dl novels list --directory ~/my-novels
+
+# Show only novels without EPUB files
+wn-dl novels list --no-epub
+
+# Output formats
+wn-dl novels list --format table    # Default table view
+wn-dl novels list --format simple   # Simple list
+wn-dl novels list --format json     # JSON output
+```
+
+### Regenerate EPUBs
+
+Regenerate EPUB files from existing markdown without re-scraping:
+
+```bash
+# Regenerate single novel by name
+wn-dl novels regenerate --name "Novel Title"
+
+# Regenerate using direct file path
+wn-dl novels regenerate --input path/to/novel.md
+
+# Regenerate all novels
+wn-dl novels regenerate --all
+
+# Regenerate only novels missing EPUB files
+wn-dl novels regenerate --missing-epub
+
+# Use specific font and generator
+wn-dl novels regenerate --all --font bitter --use-ebooklib
+
+# Silent mode for bulk operations
+wn-dl novels regenerate --all --silent
+```
+
+### Novel Management Options
+
+```bash
+# Search in specific directory
+wn-dl novels regenerate --name "Novel" --directory ~/novels
+
+# Custom output directory
+wn-dl novels regenerate --name "Novel" --output ~/epubs
+
+# Force EbookLib for large novels
+wn-dl novels regenerate --missing-epub --use-ebooklib
+```
+
 ## ⚙️ Configuration
 
 ### Configuration File Structure
@@ -177,6 +236,27 @@ export WN_DL_OUTPUT=/path/to/novels
 ```
 
 ## 🔧 Advanced Usage
+
+### Content Cleaning and Ad Removal
+
+The scraper automatically removes ads and unwanted content from chapters:
+
+```bash
+# NovelFire automatically removes promotional text like:
+# "Search the **NovelFire.net** website on Google to access chapters..."
+
+# Content cleaning features:
+# - Removes advertisement paragraphs
+# - Fixes character encoding issues
+# - Normalizes whitespace and formatting
+# - Removes duplicate content
+```
+
+**Supported ad removal patterns:**
+- NovelFire promotional messages
+- Generic "Visit website" messages
+- Advertisement containers and banners
+- Social media links and donation requests
 
 ### Custom Provider Development
 

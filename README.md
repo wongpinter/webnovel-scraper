@@ -13,6 +13,10 @@ A powerful, modular tool for downloading web novels and converting them to high-
 * ⚙️ **User Configuration** - Personalized preferences with cross-platform config management
 * 📑 **Complete Navigation** - Full table of contents with chapter jumping
 * ⚡ **High Performance** - Concurrent processing with progress tracking
+* 🗄️ **Persistent Storage** - SQLite database for novel tracking and progress monitoring
+* 🔍 **Advanced Search** - Filter novels by status, provider, and metadata
+* 📊 **Progress Tracking** - Real-time scraping status and chapter completion
+* 💾 **Database Management** - Backup, restore, and sync capabilities
 * 🔧 **Highly Configurable** - Extensive customization options
 * 🛡️ **Robust & Reliable** - Rate limiting, retries, and error recovery
 * 📱 **eReader Optimized** - Compact file sizes and fast loading
@@ -40,6 +44,17 @@ wn-dl generate-epub --input novel.md
 
 # Show detailed logging
 wn-dl --with-info scrape -u https://example.com/novel-url
+
+# List novels with database filtering
+wn-dl novels list --status completed --provider NovelFull
+
+# Search novels
+wn-dl novels list --search "dragon"
+
+# Database management
+wn-dl novels sync    # Sync with filesystem
+wn-dl novels stats   # Show statistics
+wn-dl novels backup  # Create backup
 ```
 
 ### 🎨 Font Selection & User Configuration

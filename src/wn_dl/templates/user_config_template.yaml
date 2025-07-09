@@ -58,6 +58,14 @@ preferences:
     download_covers: true        # Download cover images
     quality: 85                  # JPEG quality (1-100)
     format: "JPEG"               # Image format: JPEG, PNG, WEBP
+
+  # Database Preferences
+  # Control persistent storage of novel metadata
+  database:
+    enabled: true                # Enable persistent storage
+    path: null                   # Custom database path (null = default ~/.wn-dl/novels.db)
+    auto_sync: true              # Automatically sync with filesystem
+    backup_enabled: true         # Enable automatic database backups
     target_size: [600, 800]      # Target image size [width, height]
     
   # Advanced Preferences

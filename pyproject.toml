@@ -53,6 +53,7 @@ dependencies = [
     "markdown>=3.4.0",
     "psutil>=7.0.0",
     "markdownify>=0.11.6",
+    "sqlalchemy>=2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -219,4 +220,5 @@ exclude = [
 [dependency-groups]
 dev = [
     "pytest>=8.3.5",
+    "pytest-cov>=5.0.0",
 ]

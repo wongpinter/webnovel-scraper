@@ -13,7 +13,7 @@ import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 import yaml
 
@@ -57,6 +57,12 @@ class UserPreferences:
     download_covers: bool = True
     image_quality: int = 85
     image_format: str = "JPEG"
+
+    # Database preferences
+    database_path: Optional[str] = None  # Path to SQLite database file
+    enable_database: bool = True  # Enable persistent storage
+    auto_sync_filesystem: bool = True  # Automatically sync with filesystem
+    database_backup_enabled: bool = True  # Enable automatic database backups
 
 
 class UserConfigManager:
@@ -228,10 +234,16 @@ class UserConfigManager:
             ),
             log_file=prefs_dict.get("logging", {}).get("file"),
             # Directory preferences
-            output_directory=prefs_dict.get("directories", {}).get("output"),
-            input_directory=prefs_dict.get("directories", {}).get("input"),
-            working_directory=prefs_dict.get("directories", {}).get("working"),
-            auto_create_dirs=prefs_dict.get("directories", {}).get("auto_create", True),
+            output_directory=prefs_dict.get("output_directory")
+            or prefs_dict.get("directories", {}).get("output"),
+            input_directory=prefs_dict.get("input_directory")
+            or prefs_dict.get("directories", {}).get("input"),
+            working_directory=prefs_dict.get("working_directory")
+            or prefs_dict.get("directories", {}).get("working"),
+            auto_create_dirs=prefs_dict.get(
+                "auto_create_dirs",
+                prefs_dict.get("directories", {}).get("auto_create", True),
+            ),
             # EPUB generator preferences
             preferred_generator=prefs_dict.get("epub", {}).get(
                 "preferred_generator", "pandoc"
@@ -249,6 +261,13 @@ class UserConfigManager:
             download_covers=prefs_dict.get("images", {}).get("download_covers", True),
             image_quality=prefs_dict.get("images", {}).get("quality", 85),
             image_format=prefs_dict.get("images", {}).get("format", "JPEG"),
+            # Database preferences
+            database_path=prefs_dict.get("database", {}).get("path", None),
+            enable_database=prefs_dict.get("database", {}).get("enabled", True),
+            auto_sync_filesystem=prefs_dict.get("database", {}).get("auto_sync", True),
+            database_backup_enabled=prefs_dict.get("database", {}).get(
+                "backup_enabled", True
+            ),
         )
 
         return self._preferences

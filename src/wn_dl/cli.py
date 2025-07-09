@@ -30,6 +30,7 @@ from wn_dl.config import get_config
 from wn_dl.core.epub_generator import EPUBGenerator
 from wn_dl.core.font_manager import get_font_manager
 from wn_dl.core.models import ScrapingProgress
+from wn_dl.core.novel_discovery import NovelDiscoveryService
 from wn_dl.core.processor import NovelProcessor
 from wn_dl.core.user_config import get_user_config_manager, get_user_preferences
 from wn_dl.providers import list_providers, list_supported_domains
@@ -1454,6 +1455,954 @@ def info(check_pandoc: bool):
     info_table.add_row("Registered Providers", str(provider_count))
 
     console.print(info_table)
+
+
+@cli.group()
+@click.pass_context
+def novels(ctx):
+    """Manage scraped novels and EPUB generation."""
+    pass
+
+
+@novels.command("list")
+@click.option(
+    "--directory",
+    "-d",
+    help="Directory to scan for novels (uses user preference if not specified)",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
+    default=None,
+)
+@click.option(
+    "--no-epub",
+    is_flag=True,
+    help="Show only novels without EPUB files",
+)
+@click.option(
+    "--status",
+    type=click.Choice(["not_started", "in_progress", "completed", "failed", "paused"]),
+    help="Filter by scraping status",
+)
+@click.option(
+    "--provider",
+    help="Filter by provider (e.g., NovelFull, NovelBin)",
+)
+@click.option(
+    "--search",
+    help="Search in title, author, or description",
+)
+@click.option(
+    "--limit",
+    type=int,
+    help="Maximum number of results to show",
+)
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["table", "simple", "json"]),
+    default="table",
+    help="Output format",
+)
+@click.pass_context
+def list_novels(
+    ctx,
+    directory: Optional[Path],
+    no_epub: bool,
+    status: Optional[str],
+    provider: Optional[str],
+    search: Optional[str],
+    limit: Optional[int],
+    output_format: str,
+):
+    """List all scraped novels with advanced filtering options."""
+    try:
+        # Get user preferences for default directory
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Determine directory to scan
+        if directory is None:
+            if user_preferences and user_preferences.output_directory:
+                directory = Path(user_preferences.output_directory)
+            else:
+                directory = Path.cwd()
+
+        # Initialize discovery service
+        discovery_service = NovelDiscoveryService(str(directory))
+
+        # Use database filtering if available and filters are specified
+        if discovery_service.db_service and (status or provider or search or limit):
+            from wn_dl.core.models import ScrapingStatus
+
+            # Convert status string to enum
+            status_filter = None
+            if status:
+                status_filter = ScrapingStatus(status)
+
+            # Use database service for advanced filtering
+            novel_records = discovery_service.db_service.list_novels(
+                status=status_filter,
+                provider=provider,
+                has_epub=False if no_epub else None,
+                search_term=search,
+                limit=limit,
+                order_by="updated_at",
+                order_desc=True,
+            )
+
+            # Convert records to NovelInfo objects
+            novels = []
+            for record in novel_records:
+                novel_info = discovery_service._convert_record_to_novel_info(record)
+                if novel_info:
+                    novels.append(novel_info)
+        else:
+            # Fallback to filesystem discovery
+            if no_epub:
+                novels = discovery_service.get_novels_without_epub()
+            else:
+                novels = discovery_service.discover_novels()
+
+            # Apply client-side filtering for filesystem mode
+            if search:
+                search_lower = search.lower()
+                novels = [
+                    novel
+                    for novel in novels
+                    if search_lower in novel.title.lower()
+                    or search_lower in novel.author.lower()
+                    or (novel.description and search_lower in novel.description.lower())
+                ]
+
+            if limit:
+                novels = novels[:limit]
+
+        if not novels:
+            console.print(f"[yellow]No novels found in {directory}[/yellow]")
+            return
+
+        # Display results based on format
+        if output_format == "json":
+            import json
+
+            novels_data = []
+            for novel in novels:
+                novels_data.append(
+                    {
+                        "title": novel.title,
+                        "author": novel.author,
+                        "directory": str(novel.directory),
+                        "markdown_file": str(novel.markdown_file),
+                        "markdown_size": novel.markdown_size,
+                        "has_epub": novel.has_epub,
+                        "epub_file": str(novel.epub_file) if novel.epub_file else None,
+                        "epub_size": novel.epub_size,
+                        "chapter_count": novel.chapter_count,
+                        "status": novel.status,
+                        "modified_at": (
+                            novel.modified_at.isoformat() if novel.modified_at else None
+                        ),
+                    }
+                )
+            console.print(json.dumps(novels_data, indent=2))
+
+        elif output_format == "simple":
+            for novel in novels:
+                epub_status = "✅" if novel.has_epub else "❌"
+                console.print(f"{epub_status} {novel.title} by {novel.author}")
+
+        else:  # table format
+            table = Table(show_header=True, header_style="bold magenta")
+            table.add_column("Title", style="cyan", no_wrap=False, max_width=40)
+            table.add_column("Author", style="green", max_width=20)
+            table.add_column("Status", style="blue", max_width=12)
+            table.add_column("Chapters", justify="right", style="yellow")
+            table.add_column("MD Size", justify="right", style="white")
+            table.add_column("EPUB", justify="center", style="green")
+            table.add_column("Modified", style="dim", max_width=12)
+
+            for novel in novels:
+                # Format file size
+                md_size = _format_file_size(novel.markdown_size)
+
+                # EPUB status
+                epub_status = "✅" if novel.has_epub else "❌"
+
+                # Format modified date
+                modified = (
+                    novel.modified_at.strftime("%Y-%m-%d")
+                    if novel.modified_at
+                    else "Unknown"
+                )
+
+                # Chapter count
+                chapters = (
+                    str(novel.chapter_count) if novel.chapter_count else "Unknown"
+                )
+
+                # Status
+                status = novel.status or "Unknown"
+
+                table.add_row(
+                    novel.title,
+                    novel.author,
+                    status,
+                    chapters,
+                    md_size,
+                    epub_status,
+                    modified,
+                )
+
+            console.print(
+                f"\n[bold blue]Found {len(novels)} novels in {directory}[/bold blue]\n"
+            )
+            console.print(table)
+
+            # Summary
+            epub_count = sum(1 for novel in novels if novel.has_epub)
+            console.print(f"\n[green]📚 {len(novels)} novels total[/green]")
+            console.print(f"[green]📖 {epub_count} with EPUB files[/green]")
+            console.print(
+                f"[yellow]📝 {len(novels) - epub_count} without EPUB files[/yellow]"
+            )
+
+    except Exception as e:
+        console.print(f"[red]Error listing novels: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("regenerate")
+@click.option(
+    "--name",
+    "-n",
+    help="Novel name to regenerate (searches by title)",
+    default=None,
+)
+@click.option(
+    "--input",
+    "-i",
+    "input_file",
+    help="Direct path to markdown file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+)
+@click.option(
+    "--directory",
+    "-d",
+    help="Directory to search for novels (uses user preference if not specified)",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
+    default=None,
+)
+@click.option(
+    "--output",
+    "-o",
+    help="Output directory for EPUB file (uses novel directory if not specified)",
+    type=click.Path(file_okay=False, dir_okay=True, path_type=Path),
+    default=None,
+)
+@click.option(
+    "--all",
+    "regenerate_all",
+    is_flag=True,
+    help="Regenerate EPUB for all novels",
+)
+@click.option(
+    "--missing-epub",
+    is_flag=True,
+    help="Regenerate only novels without EPUB files",
+)
+@click.option(
+    "--font",
+    help="Font family to use for EPUB (overrides user preference)",
+    default=None,
+)
+@click.option(
+    "--use-ebooklib",
+    is_flag=True,
+    help="Force use of EbookLib instead of Pandoc",
+)
+@click.option(
+    "--silent",
+    is_flag=True,
+    help="Silent mode - minimal output",
+)
+@click.pass_context
+def regenerate_novel(
+    ctx,
+    name: Optional[str],
+    input_file: Optional[Path],
+    directory: Optional[Path],
+    output: Optional[Path],
+    regenerate_all: bool,
+    missing_epub: bool,
+    font: Optional[str],
+    use_ebooklib: bool,
+    silent: bool,
+):
+    """Regenerate EPUB for novels (single or bulk)."""
+    try:
+        # Validate input parameters
+        options_count = sum(
+            [bool(name), bool(input_file), regenerate_all, missing_epub]
+        )
+        if options_count == 0:
+            console.print(
+                "[red]Error: Must specify one of: --name, --input, --all, or --missing-epub[/red]"
+            )
+            console.print("Use --help for more information")
+            sys.exit(1)
+
+        if options_count > 1:
+            console.print("[red]Error: Cannot specify multiple operation modes[/red]")
+            sys.exit(1)
+
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Determine search directory
+        if directory is None:
+            if user_preferences and user_preferences.output_directory:
+                directory = Path(user_preferences.output_directory)
+            else:
+                directory = Path.cwd()
+
+        discovery_service = NovelDiscoveryService(str(directory))
+
+        # Handle different operation modes
+        if input_file:
+            # Single file mode
+            novels_to_process = [{"input_file": input_file, "output_dir": output}]
+
+        elif name:
+            # Single novel by name
+            novel_info = discovery_service.find_novel_by_name(name)
+
+            if not novel_info:
+                console.print(f"[red]Novel '{name}' not found in {directory}[/red]")
+                console.print("Use 'wn-dl novels list' to see available novels")
+                sys.exit(1)
+
+            novels_to_process = [
+                {
+                    "input_file": novel_info.markdown_file,
+                    "output_dir": output or novel_info.directory,
+                    "title": novel_info.title,
+                }
+            ]
+
+        elif regenerate_all:
+            # All novels
+            all_novels = discovery_service.discover_novels()
+            novels_to_process = [
+                {
+                    "input_file": novel.markdown_file,
+                    "output_dir": output or novel.directory,
+                    "title": novel.title,
+                }
+                for novel in all_novels
+            ]
+
+        elif missing_epub:
+            # Only novels without EPUB
+            novels_without_epub = discovery_service.get_novels_without_epub()
+            novels_to_process = [
+                {
+                    "input_file": novel.markdown_file,
+                    "output_dir": output or novel.directory,
+                    "title": novel.title,
+                }
+                for novel in novels_without_epub
+            ]
+
+        if not novels_to_process:
+            console.print("[yellow]No novels found to process[/yellow]")
+            return
+
+        # Process novels
+        success_count = 0
+        error_count = 0
+
+        # Use progress bar for bulk operations
+        if len(novels_to_process) > 1 and not silent:
+            with Progress(
+                SpinnerColumn(),
+                TextColumn("[progress.description]{task.description}"),
+                BarColumn(),
+                TaskProgressColumn(),
+                TextColumn("•"),
+                TimeElapsedColumn(),
+                console=console,
+                transient=False,
+            ) as progress:
+                task = progress.add_task(
+                    f"Processing {len(novels_to_process)} novels...",
+                    total=len(novels_to_process),
+                )
+
+                for novel_data in novels_to_process:
+                    title = novel_data.get("title", novel_data["input_file"].stem)
+                    progress.update(task, description=f"Processing: {title}")
+
+                    try:
+                        # Use Click's invoke mechanism to call generate_epub properly
+                        ctx.invoke(
+                            generate_epub,
+                            input_file=novel_data["input_file"],
+                            output_dir=novel_data["output_dir"],
+                            title=None,
+                            author=None,
+                            description=None,
+                            cover=None,
+                            css=None,
+                            no_toc=False,
+                            check_duplicates=False,
+                            use_ebooklib=use_ebooklib,
+                            no_fallback=False,
+                            silent=True,  # Always silent for bulk operations with progress bar
+                            font=font,
+                        )
+                        success_count += 1
+
+                    except Exception as e:
+                        error_count += 1
+                        progress.console.print(
+                            f"[red]Error processing {title}: {e}[/red]"
+                        )
+
+                    progress.advance(task)
+        else:
+            # Single novel or silent mode
+            for novel_data in novels_to_process:
+                try:
+                    if not silent:
+                        console.print(
+                            f"[blue]Regenerating EPUB for: {novel_data['input_file'].stem}[/blue]"
+                        )
+
+                    # Use Click's invoke mechanism to call generate_epub properly
+                    ctx.invoke(
+                        generate_epub,
+                        input_file=novel_data["input_file"],
+                        output_dir=novel_data["output_dir"],
+                        title=None,
+                        author=None,
+                        description=None,
+                        cover=None,
+                        css=None,
+                        no_toc=False,
+                        check_duplicates=False,
+                        use_ebooklib=use_ebooklib,
+                        no_fallback=False,
+                        silent=silent,
+                        font=font,
+                    )
+                    success_count += 1
+
+                except Exception as e:
+                    error_count += 1
+                    if not silent:
+                        title = novel_data.get("title", novel_data["input_file"].stem)
+                        console.print(f"[red]Error processing {title}: {e}[/red]")
+
+        # Summary for bulk operations
+        if len(novels_to_process) > 1 and not silent:
+            console.print(
+                f"\n[green]✅ Successfully processed: {success_count}[/green]"
+            )
+            if error_count > 0:
+                console.print(f"[red]❌ Failed: {error_count}[/red]")
+            console.print(f"[blue]📚 Total: {len(novels_to_process)}[/blue]")
+
+    except Exception as e:
+        if not silent:
+            console.print(f"[red]Error regenerating novel: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("sync")
+@click.option(
+    "--directory",
+    "-d",
+    help="Directory to sync with database (uses user preference if not specified)",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
+    default=None,
+)
+@click.option(
+    "--cleanup",
+    is_flag=True,
+    help="Remove orphaned database records for non-existent directories",
+)
+@click.pass_context
+def sync_database(ctx, directory: Optional[Path], cleanup: bool):
+    """Sync database with filesystem."""
+    try:
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Check if database is enabled
+        if not user_preferences or not user_preferences.enable_database:
+            console.print("[red]Database is not enabled in user preferences[/red]")
+            return
+
+        # Determine directory to sync
+        if directory is None:
+            if user_preferences and user_preferences.output_directory:
+                directory = Path(user_preferences.output_directory)
+            else:
+                directory = Path.cwd()
+
+        from wn_dl.core.novel_database_service import NovelDatabaseService
+
+        # Initialize database service
+        db_service = NovelDatabaseService(user_preferences.database_path)
+
+        console.print(f"[blue]Syncing database with {directory}...[/blue]")
+
+        # Sync from filesystem
+        stats = db_service.sync_from_filesystem(str(directory))
+
+        # Cleanup orphaned records if requested
+        cleaned_count = 0
+        if cleanup:
+            console.print("[blue]Cleaning up orphaned records...[/blue]")
+            cleaned_count = db_service.cleanup_orphaned_records()
+
+        # Display results
+        console.print(f"\n[green]✅ Sync completed successfully![/green]")
+        console.print(f"[cyan]📚 Discovered: {stats['discovered']} novels[/cyan]")
+        console.print(f"[green]➕ Created: {stats['created']} new records[/green]")
+        console.print(
+            f"[yellow]🔄 Updated: {stats['updated']} existing records[/yellow]"
+        )
+        if stats["errors"] > 0:
+            console.print(f"[red]❌ Errors: {stats['errors']}[/red]")
+        if cleanup and cleaned_count > 0:
+            console.print(
+                f"[blue]🧹 Cleaned up: {cleaned_count} orphaned records[/blue]"
+            )
+
+        db_service.close()
+
+    except Exception as e:
+        console.print(f"[red]Error syncing database: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("stats")
+@click.pass_context
+def database_stats(ctx):
+    """Show database statistics."""
+    try:
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Check if database is enabled
+        if not user_preferences or not user_preferences.enable_database:
+            console.print("[red]Database is not enabled in user preferences[/red]")
+            return
+
+        from wn_dl.core.novel_database_service import NovelDatabaseService
+
+        # Initialize database service
+        db_service = NovelDatabaseService(user_preferences.database_path)
+
+        # Get statistics
+        stats = db_service.get_statistics()
+
+        # Create statistics table
+        table = Table(show_header=True, header_style="bold magenta")
+        table.add_column("Metric", style="cyan")
+        table.add_column("Value", style="green", justify="right")
+
+        table.add_row("Total Novels", str(stats["total_novels"]))
+        table.add_row("Novels with EPUB", str(stats["novels_with_epub"]))
+        table.add_row("EPUB Coverage", f"{stats['epub_percentage']:.1f}%")
+        table.add_row("Recent Updates (7 days)", str(stats["recent_updates"]))
+
+        console.print("\n[bold blue]📊 Database Statistics[/bold blue]\n")
+        console.print(table)
+
+        # Status breakdown
+        if stats["status_counts"]:
+            console.print("\n[bold blue]📈 Status Breakdown[/bold blue]\n")
+            status_table = Table(show_header=True, header_style="bold magenta")
+            status_table.add_column("Status", style="cyan")
+            status_table.add_column("Count", style="green", justify="right")
+
+            for status, count in stats["status_counts"].items():
+                status_table.add_row(status.replace("_", " ").title(), str(count))
+
+            console.print(status_table)
+
+        # Provider breakdown
+        if stats["provider_counts"]:
+            console.print("\n[bold blue]🌐 Provider Breakdown[/bold blue]\n")
+            provider_table = Table(show_header=True, header_style="bold magenta")
+            provider_table.add_column("Provider", style="cyan")
+            provider_table.add_column("Count", style="green", justify="right")
+
+            for provider, count in stats["provider_counts"].items():
+                provider_name = provider or "Unknown"
+                provider_table.add_row(provider_name, str(count))
+
+            console.print(provider_table)
+
+        db_service.close()
+
+    except Exception as e:
+        console.print(f"[red]Error getting database statistics: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("backup")
+@click.option(
+    "--output",
+    "-o",
+    help="Backup file path (default: novels_backup_YYYYMMDD_HHMMSS.db)",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+)
+@click.pass_context
+def backup_database(ctx, output: Optional[Path]):
+    """Create a backup of the novels database."""
+    try:
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Check if database is enabled
+        if not user_preferences or not user_preferences.enable_database:
+            console.print("[red]Database is not enabled in user preferences[/red]")
+            return
+
+        from datetime import datetime
+
+        from wn_dl.core.novel_database_service import NovelDatabaseService
+
+        # Generate default backup filename if not provided
+        if output is None:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output = Path(f"novels_backup_{timestamp}.db")
+
+        # Initialize database service
+        db_service = NovelDatabaseService(user_preferences.database_path)
+
+        console.print(f"[blue]Creating backup: {output}[/blue]")
+
+        # Create backup
+        success = db_service.db_manager.backup_database(str(output))
+
+        if success:
+            file_size = output.stat().st_size if output.exists() else 0
+            console.print(f"[green]✅ Backup created successfully![/green]")
+            console.print(f"[cyan]📁 File: {output}[/cyan]")
+            console.print(f"[cyan]📏 Size: {_format_file_size(file_size)}[/cyan]")
+        else:
+            console.print(f"[red]❌ Failed to create backup[/red]")
+            sys.exit(1)
+
+        db_service.close()
+
+    except Exception as e:
+        console.print(f"[red]Error creating backup: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("migrate")
+@click.option(
+    "--status",
+    is_flag=True,
+    help="Show migration status without applying",
+)
+@click.pass_context
+def manage_migrations(ctx, status: bool):
+    """Manage database migrations."""
+    try:
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Check if database is enabled
+        if not user_preferences or not user_preferences.enable_database:
+            console.print("[red]Database is not enabled in user preferences[/red]")
+            return
+
+        from wn_dl.core.database_migrations import create_migrator
+        from wn_dl.core.novel_database_service import NovelDatabaseService
+
+        # Get database URL from service
+        db_service = NovelDatabaseService(user_preferences.database_path)
+        database_url = db_service.db_manager.database_url
+
+        migrator = create_migrator(database_url)
+
+        if status:
+            # Show migration status
+            migration_status = migrator.get_migration_status()
+
+            console.print("\n[blue]📊 Database Migration Status[/blue]")
+            console.print(f"Total migrations: {migration_status['total_migrations']}")
+            console.print(f"Applied: {migration_status['applied_count']}")
+            console.print(f"Pending: {migration_status['pending_count']}")
+
+            if migration_status['current_version']:
+                console.print(f"Current version: {migration_status['current_version']}")
+
+            if migration_status['pending_versions']:
+                console.print("\n[yellow]🔄 Pending migrations:[/yellow]")
+                for version in migration_status['pending_versions']:
+                    console.print(f"  • {version}")
+            else:
+                console.print("\n[green]✅ All migrations applied[/green]")
+        else:
+            # Apply migrations
+            console.print("[blue]🔄 Running database migrations...[/blue]")
+            stats = migrator.migrate()
+
+            if stats['applied'] > 0:
+                console.print(f"[green]✅ Applied {stats['applied']} migrations[/green]")
+            if stats['failed'] > 0:
+                console.print(f"[red]❌ Failed to apply {stats['failed']} migrations[/red]")
+            if stats['pending'] == 0:
+                console.print("[green]✅ No pending migrations[/green]")
+
+        db_service.close()
+
+    except Exception as e:
+        console.print(f"[red]❌ Migration error: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("restore")
+@click.argument(
+    "backup_file", type=click.Path(exists=True, dir_okay=False, path_type=Path)
+)
+@click.option(
+    "--confirm",
+    is_flag=True,
+    help="Skip confirmation prompt",
+)
+@click.pass_context
+def restore_database(ctx, backup_file: Path, confirm: bool):
+    """Restore database from backup file."""
+    try:
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Check if database is enabled
+        if not user_preferences or not user_preferences.enable_database:
+            console.print("[red]Database is not enabled in user preferences[/red]")
+            return
+
+        # Confirmation prompt
+        if not confirm:
+            console.print(
+                f"[yellow]⚠️  This will replace the current database with the backup from:[/yellow]"
+            )
+            console.print(f"[cyan]{backup_file}[/cyan]")
+            console.print(f"[red]All current data will be lost![/red]")
+
+            if not click.confirm("Are you sure you want to continue?"):
+                console.print("[yellow]Restore cancelled[/yellow]")
+                return
+
+        from wn_dl.core.novel_database_service import NovelDatabaseService
+
+        # Initialize database service
+        db_service = NovelDatabaseService(user_preferences.database_path)
+
+        console.print(f"[blue]Restoring from backup: {backup_file}[/blue]")
+
+        # Restore backup
+        success = db_service.db_manager.restore_database(str(backup_file))
+
+        if success:
+            console.print(f"[green]✅ Database restored successfully![/green]")
+            console.print(f"[cyan]📁 Restored from: {backup_file}[/cyan]")
+        else:
+            console.print(f"[red]❌ Failed to restore database[/red]")
+            sys.exit(1)
+
+        db_service.close()
+
+    except Exception as e:
+        console.print(f"[red]Error restoring database: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("import")
+@click.option(
+    "--directory",
+    "-d",
+    help="Directory to import novels from (default: /home/sugeng/novels)",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
+    default=Path("/home/sugeng/novels"),
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Show what would be imported without actually doing it",
+)
+@click.option(
+    "--force-update",
+    is_flag=True,
+    help="Update existing records even if they already exist",
+)
+@click.pass_context
+def import_novels(ctx, directory: Path, dry_run: bool, force_update: bool):
+    """Import existing novels from filesystem to database."""
+    try:
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Check if database is enabled
+        if not user_preferences or not user_preferences.enable_database:
+            console.print("[red]Database is not enabled in user preferences[/red]")
+            return
+
+        from wn_dl.core.models import NovelMetadata, NovelStatus
+        from wn_dl.core.novel_database_service import NovelDatabaseService
+        from wn_dl.core.novel_discovery import NovelDiscoveryService
+
+        # Initialize database service
+        db_service = NovelDatabaseService(user_preferences.database_path)
+
+        console.print(f"[blue]Importing novels from: {directory}[/blue]")
+        if dry_run:
+            console.print("[yellow]DRY RUN MODE - No changes will be made[/yellow]")
+
+        # Use discovery service to find novels
+        discovery_service = NovelDiscoveryService(str(directory))
+        novels = discovery_service._discover_novels_from_filesystem(directory)
+
+        console.print(f"[cyan]Found {len(novels)} novels to process[/cyan]")
+
+        stats = {
+            "scanned": len(novels),
+            "imported": 0,
+            "updated": 0,
+            "skipped": 0,
+            "errors": 0,
+        }
+
+        # Process each novel
+        with console.status("[bold green]Processing novels...") as status:
+            for i, novel in enumerate(novels, 1):
+                status.update(
+                    f"[bold green]Processing {i}/{len(novels)}: {novel.title}"
+                )
+
+                try:
+                    # Check if novel already exists in database
+                    existing_record = db_service.get_novel_by_directory(
+                        str(novel.directory)
+                    )
+
+                    if existing_record and not force_update:
+                        stats["skipped"] += 1
+                        continue
+
+                    # Create metadata from discovered novel info
+                    metadata = NovelMetadata(
+                        title=novel.title,
+                        author=novel.author,
+                        description=novel.description or "",
+                        source_url=f"file://{novel.directory}",
+                        chapter_count=novel.chapter_count,
+                        word_count=getattr(novel, "word_count", None),
+                        provider="Imported",
+                        scraped_at=novel.created_at,
+                    )
+
+                    if dry_run:
+                        if existing_record:
+                            stats["updated"] += 1
+                        else:
+                            stats["imported"] += 1
+                        continue
+
+                    if existing_record:
+                        # Update existing record
+                        db_service.update_novel(
+                            existing_record.id,
+                            metadata=metadata,
+                            markdown_file_path=(
+                                str(novel.markdown_file)
+                                if novel.markdown_file
+                                else None
+                            ),
+                            epub_file_path=(
+                                str(novel.epub_file) if novel.epub_file else None
+                            ),
+                            cover_file_path=(
+                                str(novel.cover_file) if novel.cover_file else None
+                            ),
+                            markdown_file_size=novel.markdown_size,
+                            epub_file_size=novel.epub_size,
+                            has_epub=novel.has_epub,
+                            has_cover=novel.has_cover,
+                            total_chapters=novel.chapter_count,
+                        )
+                        stats["updated"] += 1
+                    else:
+                        # Create new record
+                        novel_record = db_service.create_novel(
+                            metadata, str(novel.directory)
+                        )
+
+                        # Update file paths
+                        db_service.update_file_paths(
+                            metadata.source_url,
+                            markdown_path=(
+                                str(novel.markdown_file)
+                                if novel.markdown_file
+                                else None
+                            ),
+                            epub_path=str(novel.epub_file) if novel.epub_file else None,
+                            cover_path=(
+                                str(novel.cover_file) if novel.cover_file else None
+                            ),
+                        )
+
+                        stats["imported"] += 1
+
+                except Exception as e:
+                    console.print(f"[red]Error processing {novel.title}: {e}[/red]")
+                    stats["errors"] += 1
+
+        # Display results
+        console.print(f"\n[green]✅ Import completed![/green]")
+        console.print(f"[cyan]📚 Scanned: {stats['scanned']} novels[/cyan]")
+        console.print(f"[green]➕ Imported: {stats['imported']} new novels[/green]")
+        console.print(
+            f"[yellow]🔄 Updated: {stats['updated']} existing novels[/yellow]"
+        )
+        console.print(f"[blue]⏭️ Skipped: {stats['skipped']} novels[/blue]")
+        if stats["errors"] > 0:
+            console.print(f"[red]❌ Errors: {stats['errors']} novels[/red]")
+
+        # Show database statistics
+        if not dry_run:
+            db_stats = db_service.get_statistics()
+            console.print(f"\n[bold blue]📊 Database Statistics[/bold blue]")
+            console.print(f"[cyan]Total novels: {db_stats['total_novels']}[/cyan]")
+            console.print(
+                f"[green]Novels with EPUB: {db_stats['novels_with_epub']}[/green]"
+            )
+
+        db_service.close()
+
+    except Exception as e:
+        console.print(f"[red]Error importing novels: {e}[/red]")
+        sys.exit(1)
+
+
+def _format_file_size(size_bytes: int) -> str:
+    """Format file size in human readable format."""
+    if size_bytes < 1024:
+        return f"{size_bytes} B"
+    elif size_bytes < 1024 * 1024:
+        return f"{size_bytes / 1024:.1f} KB"
+    elif size_bytes < 1024 * 1024 * 1024:
+        return f"{size_bytes / (1024 * 1024):.1f} MB"
+    else:
+        return f"{size_bytes / (1024 * 1024 * 1024):.1f} GB"
 
 
 def main():

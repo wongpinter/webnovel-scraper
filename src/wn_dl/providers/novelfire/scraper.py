@@ -473,6 +473,13 @@ class NovelFireScraper(BaseNovelScraper):
             "text_processing", {}
         )
 
+        # Remove text patterns (ads, unwanted content)
+        remove_patterns = self.config.get("content_cleaning", {}).get(
+            "remove_patterns", []
+        )
+        for pattern in remove_patterns:
+            content = re.sub(pattern, "", content, flags=re.IGNORECASE | re.MULTILINE)
+
         # Replace problematic characters
         if text_processing.get("replace_quotes", True):
             content = content.replace(""", '"').replace(""", '"')

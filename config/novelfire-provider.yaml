@@ -119,6 +119,13 @@ content_cleaning:
     enhance_titles_from_content: true # Extract better titles from chapter content
     title_search_paragraphs: 3 # Number of paragraphs to search for titles
 
+  # Text patterns to remove from content (regex patterns)
+  remove_patterns:
+    - "Search the \\*\\*NovelFire\\.net\\*\\* website on Google to access chapters of novels early and in the highest quality\\."
+    - "Search the NovelFire\\.net website on Google to access chapters of novels early and in the highest quality\\."
+    - "Visit \\*\\*NovelFire\\.net\\*\\* for more chapters\\."
+    - "Visit NovelFire\\.net for more chapters\\."
+
   transformations:
     - type: "remove_empty_paragraphs"
     - type: "normalize_whitespace"
