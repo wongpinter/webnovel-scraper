@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 from markdownify import markdownify as md
 
 from ...core.base_scraper import BaseNovelScraper
+from ...core.cache_config import CacheConfig
 from ...core.models import ChapterData, NovelMetadata, NovelStatus
 
 logger = logging.getLogger(__name__)
@@ -30,13 +31,19 @@ class NovelBuddyScraper(BaseNovelScraper):
     Uses AJAX for chapter list retrieval and requires novel ID extraction.
     """
 
-    def __init__(self, config: Dict[str, Any], session=None):
+    def __init__(
+        self,
+        config: Dict[str, Any],
+        session=None,
+        cache_config: Optional[CacheConfig] = None,
+    ):
         """
         Initialize the NovelBuddy scraper.
 
         Args:
             config: Configuration dictionary (if empty, will load provider config)
             session: Optional aiohttp session
+            cache_config: Optional cache configuration
         """
         # Load provider configuration if not provided
         if not config:
@@ -48,7 +55,7 @@ class NovelBuddyScraper(BaseNovelScraper):
                 logger.warning(f"Could not load novelbuddy provider config: {e}")
                 config = {}
 
-        super().__init__(config, session)
+        super().__init__(config, session, cache_config)
 
     def get_provider_name(self) -> str:
         """Get the provider name."""
@@ -962,7 +969,7 @@ class NovelBuddyScraper(BaseNovelScraper):
 
         # Remove novel name prefix patterns
         # Pattern 1: "Novel Name-Chapter X: Title" or "Novel Name - Chapter X: Title"
-        pattern1 = r"^.+?[-–]\s*(Chapter\s+\d+.*?)$"
+        pattern1 = r"^.+?(?:–|-)\s*(Chapter\s+\d+.*?)$"
         match = re.match(pattern1, title, re.IGNORECASE)
         if match:
             cleaned_title = match.group(1).strip()

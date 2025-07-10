@@ -143,7 +143,7 @@ class NovelProcessor:
                         )
                         self.db_service.mark_scraping_started(metadata.source_url)
                         logger.info(
-                            f"Novel record created/updated in database: {novel_record.title}"
+                            f"Novel record created/updated in database: {metadata.title}"
                         )
                     except Exception as e:
                         logger.warning(f"Failed to save novel to database: {e}")

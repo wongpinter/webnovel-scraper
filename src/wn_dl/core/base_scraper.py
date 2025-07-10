@@ -196,6 +196,7 @@ class BaseNovelScraper(ABC):
             await self.session.close()
         if self.cloudscraper_session:
             self.cloudscraper_session.close()
+        await self.cleanup()
 
     async def _rate_limit(self) -> None:
         """Apply rate limiting between requests."""
@@ -771,15 +772,15 @@ class BaseNovelScraper(ABC):
         # Enhanced Pattern 1: "Chapter XXX – Title" with various separators and formats
         pattern1_variants = [
             # Standard dash/em-dash patterns
-            rf"Chapter\s+{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)",
+            rf"Chapter\s+{re.escape(chapter_num)}\s*(?:–|—|-)\s*(.+?)(?:\n|$)",
             # With parentheses around chapter number
-            rf"Chapter\s*\(\s*{re.escape(chapter_num)}\s*\)\s*[–—-]\s*(.+?)(?:\n|$)",
+            rf"Chapter\s*\(\s*{re.escape(chapter_num)}\s*\)\s*(?:–|—|-)\s*(.+?)(?:\n|$)",
             # With brackets around chapter number
-            rf"Chapter\s*\[\s*{re.escape(chapter_num)}\s*\]\s*[–—-]\s*(.+?)(?:\n|$)",
+            rf"Chapter\s*\[\s*{re.escape(chapter_num)}\s*\]\s*(?:–|—|-)\s*(.+?)(?:\n|$)",
             # With period after chapter number
-            rf"Chapter\s+{re.escape(chapter_num)}\.\s*[–—-]\s*(.+?)(?:\n|$)",
+            rf"Chapter\s+{re.escape(chapter_num)}\.\s*(?:–|—|-)\s*(.+?)(?:\n|$)",
             # Multiple spaces or tabs
-            rf"Chapter\s+{re.escape(chapter_num)}\s*[–—-]\s+(.+?)(?:\n|$)",
+            rf"Chapter\s+{re.escape(chapter_num)}\s*(?:–|—|-)\s+(.+?)(?:\n|$)",
         ]
 
         for pattern in pattern1_variants:
@@ -823,7 +824,7 @@ class BaseNovelScraper(ABC):
         # Enhanced Pattern 3: Number-only patterns with various formats
         pattern3_variants = [
             # Standard number with dash
-            rf"^{re.escape(chapter_num)}\s*[–—-]\s*(.+?)(?:\n|$)",
+            rf"^{re.escape(chapter_num)}\s*(?:–|—|-)\s*(.+?)(?:\n|$)",
             # Number with colon
             rf"^{re.escape(chapter_num)}\s*:\s*(.+?)(?:\n|$)",
             # Number with period
@@ -851,13 +852,13 @@ class BaseNovelScraper(ABC):
         # New Pattern 4: Alternative chapter formats
         pattern4_variants = [
             # "Ch XXX - Title" or "Ch. XXX - Title"
-            rf"Ch\.?\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+            rf"Ch\.?\s+{re.escape(chapter_num)}\s*(?:–|—|-|:)\s*(.+?)(?:\n|$)",
             # "Episode XXX - Title"
-            rf"Episode\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+            rf"Episode\s+{re.escape(chapter_num)}\s*(?:–|—|-|:)\s*(.+?)(?:\n|$)",
             # "Part XXX - Title"
-            rf"Part\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+            rf"Part\s+{re.escape(chapter_num)}\s*(?:–|—|-|:)\s*(.+?)(?:\n|$)",
             # "Volume X Chapter Y - Title" (extract just the title part)
-            rf"Volume\s+\d+\s+Chapter\s+{re.escape(chapter_num)}\s*[–—-:]\s*(.+?)(?:\n|$)",
+            rf"Volume\s+\d+\s+Chapter\s+{re.escape(chapter_num)}\s*(?:–|—|-|:)\s*(.+?)(?:\n|$)",
         ]
 
         for pattern in pattern4_variants:
@@ -1080,11 +1081,3 @@ class BaseNovelScraper(ABC):
         if self.cache_manager:
             self.cache_manager.close()
             logger.debug("Cache manager closed")
-
-    async def __aenter__(self):
-        """Async context manager entry."""
-        return self
-
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
-        """Async context manager exit."""
-        await self.cleanup()
