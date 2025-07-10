@@ -1341,6 +1341,33 @@ def config_show():
             "processing.timeout", str(preferences.timeout), "Request timeout (seconds)"
         )
 
+        # Cache preferences
+        table.add_row(
+            "cache.enabled",
+            str(preferences.cache_enabled),
+            "Enable HTTP response caching",
+        )
+        table.add_row(
+            "cache.size_limit",
+            preferences.cache_size_limit,
+            "Maximum cache size",
+        )
+        table.add_row(
+            "cache.default_ttl",
+            str(preferences.cache_default_ttl),
+            "Default cache TTL (seconds)",
+        )
+        table.add_row(
+            "cache.compression",
+            str(preferences.cache_compression),
+            "Enable cache compression",
+        )
+        table.add_row(
+            "cache.respect_headers",
+            str(preferences.cache_respect_headers),
+            "Honor HTTP cache headers",
+        )
+
         console.print(table)
 
     except Exception as e:
@@ -1586,6 +1613,12 @@ def _validate_config_key(key: str) -> bool:
         "images.download_covers",
         "images.quality",
         "images.format",
+        "cache.enabled",
+        "cache.size_limit",
+        "cache.default_ttl",
+        "cache.compression",
+        "cache.respect_headers",
+        "cache.directory",
     }
     return key in valid_keys
 

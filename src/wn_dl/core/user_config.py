@@ -296,6 +296,16 @@ class UserConfigManager:
             database_backup_enabled=prefs_dict.get("database", {}).get(
                 "backup_enabled", True
             ),
+            # Cache preferences
+            cache_enabled=prefs_dict.get("cache", {}).get("enabled", True),
+            cache_directory=prefs_dict.get("cache", {}).get("directory", None),
+            cache_size_limit=prefs_dict.get("cache", {}).get("size_limit", "1GB"),
+            cache_default_ttl=prefs_dict.get("cache", {}).get("default_ttl", 3600),
+            cache_compression=prefs_dict.get("cache", {}).get("compression", True),
+            cache_respect_headers=prefs_dict.get("cache", {}).get(
+                "respect_headers", True
+            ),
+            cache_provider_settings=prefs_dict.get("cache", {}).get("providers", {}),
         )
 
         return self._preferences
@@ -369,6 +379,13 @@ class UserConfigManager:
                         "download_covers": True,
                         "quality": 85,
                         "format": "JPEG",
+                    },
+                    "cache": {
+                        "enabled": True,
+                        "size_limit": "1GB",
+                        "default_ttl": 3600,
+                        "compression": True,
+                        "respect_headers": True,
                     },
                 }
             }
