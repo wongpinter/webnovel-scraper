@@ -32,7 +32,7 @@ class NovelFullScraper(BaseNovelScraper):
             logger.error(f"Invalid URL: {novel_url}")
             return None
 
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             return None
 
@@ -80,7 +80,7 @@ class NovelFullScraper(BaseNovelScraper):
 
     async def scrape_chapter_content(self, chapter_url: str) -> Optional[ChapterData]:
         """Extract chapter content from NovelFull."""
-        soup = await self._get_soup(chapter_url)
+        soup = await self._get_soup_cached(chapter_url)
         if soup is None:
             return None
 
@@ -729,7 +729,7 @@ class NovelFullScraper(BaseNovelScraper):
 
     async def _get_chapters_static(self, novel_url: str) -> List[Dict[str, str]]:
         """Get chapters from static page (fallback method)."""
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             return []
 
@@ -772,7 +772,7 @@ class NovelFullScraper(BaseNovelScraper):
         logger.info(f"Starting concurrent paginated chapter discovery for: {novel_url}")
 
         # First, get the first page to determine total pages
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             logger.error("Failed to fetch first page")
             return []
@@ -807,7 +807,7 @@ class NovelFullScraper(BaseNovelScraper):
                 page_url = f"{novel_url}?page={page_num}"
                 logger.debug(f"Fetching page {page_num}: {page_url}")
 
-                page_soup = await self._get_soup(page_url)
+                page_soup = await self._get_soup_cached(page_url)
                 if page_soup is None:
                     logger.warning(f"Failed to fetch page {page_num}")
                     return []

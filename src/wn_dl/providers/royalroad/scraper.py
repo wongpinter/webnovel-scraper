@@ -41,7 +41,7 @@ class RoyalRoadScraper(BaseNovelScraper):
             logger.error(f"Invalid URL for RoyalRoad: {novel_url}")
             return None
 
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             logger.error(f"Failed to fetch novel page: {novel_url}")
             return None
@@ -86,7 +86,7 @@ class RoyalRoadScraper(BaseNovelScraper):
         Returns:
             List of dictionaries containing chapter info (title, url, number)
         """
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             logger.error(f"Failed to fetch novel page: {novel_url}")
             return []
@@ -137,7 +137,7 @@ class RoyalRoadScraper(BaseNovelScraper):
         Returns:
             ChapterData object or None if extraction failed
         """
-        soup = await self._get_soup(chapter_url)
+        soup = await self._get_soup_cached(chapter_url)
         if soup is None:
             logger.error(f"Failed to fetch chapter: {chapter_url}")
             return None

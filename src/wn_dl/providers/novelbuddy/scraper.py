@@ -98,7 +98,7 @@ class NovelBuddyScraper(BaseNovelScraper):
         """
         try:
             # Get the novel page HTML
-            soup = await self._get_soup(novel_url)
+            soup = await self._get_soup_cached(novel_url)
             if not soup:
                 logger.error(f"Failed to fetch novel page: {novel_url}")
                 return None
@@ -342,7 +342,7 @@ class NovelBuddyScraper(BaseNovelScraper):
                 return None
 
             # Get the novel page HTML
-            soup = await self._get_soup(novel_url)
+            soup = await self._get_soup_cached(novel_url)
             if not soup:
                 return None
             selectors = self.config.get("selectors", {})
@@ -701,7 +701,7 @@ class NovelBuddyScraper(BaseNovelScraper):
             ChapterData object or None if extraction failed
         """
         try:
-            soup = await self._get_soup(chapter_url)
+            soup = await self._get_soup_cached(chapter_url)
             if not soup:
                 return None
             selectors = self.config.get("selectors", {})

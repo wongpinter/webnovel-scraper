@@ -131,7 +131,7 @@ class WuxiaworldScraper(BaseNovelScraper):
             logger.error(f"Invalid URL for Wuxiaworld: {novel_url}")
             return None
 
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             logger.error(f"Failed to fetch novel page: {novel_url}")
             return None
@@ -357,7 +357,7 @@ class WuxiaworldScraper(BaseNovelScraper):
 
         try:
             # Use cloudscraper for chapter pages (better for bypassing protection)
-            soup = await self._get_soup(chapter_url)
+            soup = await self._get_soup_cached(chapter_url)
             if not soup:
                 logger.error(f"Failed to get response from: {chapter_url}")
                 return None

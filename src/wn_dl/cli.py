@@ -1630,6 +1630,272 @@ def info(check_pandoc: bool):
 
 
 @cli.group()
+def cache():
+    """Manage web scraping cache."""
+    pass
+
+
+@cache.command()
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["table", "json"]),
+    default="table",
+    help="Output format for cache statistics",
+)
+def status(output_format):
+    """Show cache status and statistics."""
+    try:
+        from .core.cache_manager import CacheManager
+        from .core.user_config import get_user_preferences
+
+        # Get user preferences and cache config
+        user_prefs = get_user_preferences()
+        if not hasattr(user_prefs, "get_cache_config"):
+            console.print("[red]Cache configuration not available[/red]")
+            return
+
+        cache_config = user_prefs.get_cache_config()
+
+        if not cache_config.enabled:
+            console.print("[yellow]Cache is disabled[/yellow]")
+            return
+
+        # Initialize cache manager to get stats
+        with CacheManager(cache_config) as cache_manager:
+            stats = cache_manager.get_stats()
+            cache_dir = cache_config.get_cache_directory()
+
+            if output_format == "json":
+                import json
+
+                cache_info = {
+                    "enabled": cache_config.enabled,
+                    "directory": str(cache_dir),
+                    "size_limit": cache_config.size_limit,
+                    "size_bytes": stats.size_bytes,
+                    "entry_count": stats.entry_count,
+                    "hits": stats.hits,
+                    "misses": stats.misses,
+                    "hit_rate": stats.hit_rate,
+                    "compression": cache_config.compression,
+                    "default_ttl": cache_config.default_ttl,
+                    "total_requests": stats.total_requests,
+                    "cache_saves": stats.cache_saves,
+                    "cache_errors": stats.cache_errors,
+                    "validation_requests": stats.validation_requests,
+                    "validation_successes": stats.validation_successes,
+                    "validation_success_rate": stats.get_validation_success_rate(),
+                    "average_cache_time_ms": stats.average_cache_time * 1000,
+                    "average_validation_time_ms": stats.average_validation_time * 1000,
+                    "bytes_saved": stats.bytes_saved,
+                    "compression_ratio": stats.compression_ratio,
+                }
+                console.print(json.dumps(cache_info, indent=2))
+            else:
+                # Table format
+                from rich.table import Table
+
+                table = Table(
+                    title="Cache Status", show_header=True, header_style="bold magenta"
+                )
+                table.add_column("Setting", style="cyan")
+                table.add_column("Value", style="green")
+
+                table.add_row(
+                    "Status", "✅ Enabled" if cache_config.enabled else "❌ Disabled"
+                )
+                table.add_row("Directory", str(cache_dir))
+                table.add_row("Size Limit", cache_config.size_limit)
+                table.add_row("Current Size", f"{stats.size_bytes / (1024**2):.1f} MB")
+                table.add_row("Entry Count", str(stats.entry_count))
+                table.add_row("Cache Hits", str(stats.hits))
+                table.add_row("Cache Misses", str(stats.misses))
+                table.add_row("Hit Rate", f"{stats.hit_rate:.1%}")
+                table.add_row("Total Requests", str(stats.total_requests))
+                table.add_row("Cache Saves", str(stats.cache_saves))
+                table.add_row("Cache Errors", str(stats.cache_errors))
+                table.add_row(
+                    "Avg Cache Time", f"{stats.average_cache_time * 1000:.2f}ms"
+                )
+                table.add_row("Bytes Saved", f"{stats.bytes_saved / (1024**2):.1f} MB")
+                table.add_row("Compression Ratio", f"{stats.compression_ratio:.2f}")
+                table.add_row(
+                    "Compression",
+                    "✅ Enabled" if cache_config.compression else "❌ Disabled",
+                )
+                table.add_row("Default TTL", f"{cache_config.default_ttl}s")
+
+                # Validation metrics
+                if stats.validation_requests > 0:
+                    table.add_row("Validation Requests", str(stats.validation_requests))
+                    table.add_row(
+                        "Validation Success Rate",
+                        f"{stats.get_validation_success_rate():.1%}",
+                    )
+                    table.add_row(
+                        "Avg Validation Time",
+                        f"{stats.average_validation_time * 1000:.2f}ms",
+                    )
+
+                console.print(table)
+
+                # Provider-specific settings
+                if cache_config.providers:
+                    console.print("\n[bold]Provider Settings:[/bold]")
+                    provider_table = Table(
+                        show_header=True, header_style="bold magenta"
+                    )
+                    provider_table.add_column("Provider", style="cyan")
+                    provider_table.add_column("Enabled", style="green")
+                    provider_table.add_column("TTL", style="yellow")
+
+                    for (
+                        provider_name,
+                        provider_config,
+                    ) in cache_config.providers.items():
+                        enabled = "✅" if provider_config.enabled else "❌"
+                        ttl = (
+                            f"{provider_config.ttl}s"
+                            if provider_config.ttl
+                            else "default"
+                        )
+                        provider_table.add_row(provider_name, enabled, ttl)
+
+                    console.print(provider_table)
+
+    except Exception as e:
+        console.print(f"[red]Error getting cache status: {e}[/red]")
+
+
+@cache.command()
+@click.option(
+    "--pattern",
+    help="URL pattern to match for selective clearing (substring match)",
+)
+@click.option(
+    "--confirm",
+    is_flag=True,
+    help="Skip confirmation prompt",
+)
+def clear(pattern, confirm):
+    """Clear cache entries."""
+    try:
+        from .core.cache_manager import CacheManager
+        from .core.user_config import get_user_preferences
+
+        # Get user preferences and cache config
+        user_prefs = get_user_preferences()
+        if not hasattr(user_prefs, "get_cache_config"):
+            console.print("[red]Cache configuration not available[/red]")
+            return
+
+        cache_config = user_prefs.get_cache_config()
+
+        if not cache_config.enabled:
+            console.print("[yellow]Cache is disabled[/yellow]")
+            return
+
+        # Confirmation prompt
+        if not confirm:
+            if pattern:
+                message = f"Clear cache entries matching pattern '{pattern}'?"
+            else:
+                message = "Clear ALL cache entries?"
+
+            if not click.confirm(message):
+                console.print("[yellow]Operation cancelled[/yellow]")
+                return
+
+        # Clear cache
+        import asyncio
+
+        async def clear_cache():
+            with CacheManager(cache_config) as cache_manager:
+                return await cache_manager.clear(pattern)
+
+        removed_count = asyncio.run(clear_cache())
+
+        if pattern:
+            console.print(
+                f"[green]Cleared {removed_count} cache entries matching pattern '{pattern}'[/green]"
+            )
+        else:
+            console.print(
+                f"[green]Cleared all cache entries ({removed_count} removed)[/green]"
+            )
+
+    except Exception as e:
+        console.print(f"[red]Error clearing cache: {e}[/red]")
+
+
+@cache.command()
+@click.option(
+    "--provider",
+    help="Show configuration for specific provider",
+)
+def config(provider):
+    """Show cache configuration."""
+    try:
+        from .core.user_config import get_user_preferences
+
+        # Get user preferences and cache config
+        user_prefs = get_user_preferences()
+        if not hasattr(user_prefs, "get_cache_config"):
+            console.print("[red]Cache configuration not available[/red]")
+            return
+
+        cache_config = user_prefs.get_cache_config()
+
+        if provider:
+            # Show provider-specific configuration
+            if provider in cache_config.providers:
+                provider_config = cache_config.providers[provider]
+
+                from rich.table import Table
+
+                table = Table(
+                    title=f"Cache Configuration - {provider}",
+                    show_header=True,
+                    header_style="bold magenta",
+                )
+                table.add_column("Setting", style="cyan")
+                table.add_column("Value", style="green")
+
+                table.add_row("Enabled", "✅" if provider_config.enabled else "❌")
+                table.add_row(
+                    "TTL",
+                    f"{provider_config.ttl}s" if provider_config.ttl else "default",
+                )
+                table.add_row(
+                    "Cache AJAX", "✅" if provider_config.cache_ajax else "❌"
+                )
+                table.add_row("Cache Errors", str(provider_config.cache_errors))
+                table.add_row(
+                    "Ignored Query Params",
+                    ", ".join(provider_config.ignore_query_params) or "none",
+                )
+
+                console.print(table)
+            else:
+                console.print(
+                    f"[yellow]No specific configuration found for provider '{provider}'[/yellow]"
+                )
+                console.print("[dim]Using default cache settings[/dim]")
+        else:
+            # Show full configuration
+            config_dict = cache_config.to_dict()
+
+            import json
+
+            console.print("[bold]Cache Configuration:[/bold]")
+            console.print(json.dumps(config_dict, indent=2))
+
+    except Exception as e:
+        console.print(f"[red]Error showing cache configuration: {e}[/red]")
+
+
+@cli.group()
 @click.pass_context
 def novels(ctx):
     """Manage scraped novels and EPUB generation."""

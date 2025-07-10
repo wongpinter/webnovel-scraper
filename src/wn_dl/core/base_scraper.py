@@ -16,6 +16,8 @@ import aiohttp
 import cloudscraper
 from bs4 import BeautifulSoup
 
+from .cache_config import CacheConfig
+from .cache_manager import CacheManager
 from .models import ChapterData, NovelMetadata
 from .retry_handler import RetryHandler
 
@@ -78,7 +80,10 @@ class BaseNovelScraper(ABC):
     """
 
     def __init__(
-        self, config: Dict[str, Any], session: Optional[aiohttp.ClientSession] = None
+        self,
+        config: Dict[str, Any],
+        session: Optional[aiohttp.ClientSession] = None,
+        cache_config: Optional[CacheConfig] = None,
     ):
         """
         Initialize the scraper with configuration.
@@ -86,6 +91,7 @@ class BaseNovelScraper(ABC):
         Args:
             config: Provider-specific configuration dictionary
             session: Optional aiohttp session (will create one if not provided)
+            cache_config: Optional cache configuration
         """
         self.config = config
         self.session = session
@@ -101,11 +107,23 @@ class BaseNovelScraper(ABC):
         # Rate limiting
         self._last_request_time = 0.0
 
+        # Initialize cache manager
+        self.cache_manager = None
+        if cache_config and cache_config.enabled:
+            self.cache_manager = CacheManager(cache_config)
+            logger.info(f"Cache enabled for {self.__class__.__name__}")
+
         # Initialize advanced retry handler with configuration
         self.retry_handler = self._create_retry_handler()
 
         logger.info(
             f"Initialized {self.__class__.__name__} with base_url: {self.base_url}"
+        )
+
+    def _get_provider_name(self) -> str:
+        """Get provider name for cache operations."""
+        return self.config.get("provider", {}).get(
+            "name", self.__class__.__name__.lower()
         )
 
     def _create_retry_handler(self) -> RetryHandler:
@@ -321,6 +339,140 @@ class BaseNovelScraper(ABC):
         except Exception as e:
             logger.error(f"All retry attempts failed for {url}: {e}")
             return None
+
+    async def _make_request_cached(
+        self, url: str, **kwargs
+    ) -> Optional[aiohttp.ClientResponse]:
+        """
+        Make HTTP request with caching support.
+
+        Args:
+            url: URL to request
+            **kwargs: Additional arguments for aiohttp request
+
+        Returns:
+            aiohttp.ClientResponse or None if request failed
+        """
+        if not self.cache_manager:
+            # No cache, use regular request
+            return await self._make_request(url, **kwargs)
+
+        provider_name = self._get_provider_name()
+        request_headers = kwargs.get("headers", {})
+
+        # Check cache first
+        cache_entry = await self.cache_manager.get(url, request_headers, provider_name)
+        if cache_entry and not cache_entry.needs_validation(
+            self.cache_manager.config.get_provider_ttl(provider_name)
+        ):
+            logger.debug(f"Cache hit for {url}")
+            return self._create_cached_response(cache_entry)
+
+        # Make actual request
+        response = await self._make_request(url, **kwargs)
+        if response and response.status == 200:
+            # Cache the response
+            content = await response.read()
+            await self.cache_manager.set(
+                url=url,
+                content=content,
+                headers=dict(response.headers),
+                status_code=response.status,
+                provider=provider_name,
+            )
+            logger.debug(f"Cached response for {url}")
+
+            # Reset response for reading again
+            response._body = content
+
+        return response
+
+    async def _get_soup_cached(self, url: str) -> Optional[BeautifulSoup]:
+        """
+        Get BeautifulSoup object from URL with caching support.
+
+        Args:
+            url: URL to scrape
+
+        Returns:
+            BeautifulSoup object or None if request failed
+        """
+        if not self.cache_manager:
+            # No cache, use regular method
+            return await self._get_soup(url)
+
+        provider_name = self._get_provider_name()
+
+        # Check cache first
+        cache_entry = await self.cache_manager.get(url, None, provider_name)
+        if cache_entry and not cache_entry.needs_validation(
+            self.cache_manager.config.get_provider_ttl(provider_name)
+        ):
+            logger.debug(f"Cache hit for {url}")
+            return BeautifulSoup(cache_entry.content, "html.parser")
+
+        # Make actual request
+        soup = await self._get_soup(url)
+        if soup:
+            # Cache the response
+            content = str(soup).encode("utf-8")
+            await self.cache_manager.set(
+                url=url,
+                content=content,
+                headers={"content-type": "text/html"},
+                status_code=200,
+                provider=provider_name,
+            )
+            logger.debug(f"Cached soup for {url}")
+
+        return soup
+
+    def _create_cached_response(self, cache_entry) -> aiohttp.ClientResponse:
+        """
+        Create a mock aiohttp.ClientResponse from cached data.
+
+        Args:
+            cache_entry: CacheEntry with cached response data
+
+        Returns:
+            Mock response object that behaves like aiohttp.ClientResponse
+        """
+        from aiohttp import ClientResponse
+        from aiohttp.client_reqrep import RequestInfo
+        from yarl import URL
+
+        class CachedResponse:
+            """Mock response object for cached data."""
+
+            def __init__(self, cache_entry):
+                self.status = cache_entry.status_code
+                self.headers = cache_entry.headers
+                self.url = URL(cache_entry.url)
+                self._content = cache_entry.content
+                self._body = cache_entry.content
+                self.content_type = cache_entry.headers.get("content-type", "text/html")
+
+            async def read(self) -> bytes:
+                """Read response content."""
+                return self._content
+
+            async def text(self, encoding: str = "utf-8") -> str:
+                """Get response as text."""
+                return self._content.decode(encoding)
+
+            async def json(self, **kwargs):
+                """Get response as JSON."""
+                import json
+
+                return json.loads(await self.text())
+
+            def __aenter__(self):
+                return self
+
+            def __aexit__(self, exc_type, exc_val, exc_tb):
+                pass
+
+        return CachedResponse(cache_entry)
 
     def _extract_text_by_selector(
         self, soup: BeautifulSoup, selector: str, attribute: Optional[str] = None
@@ -922,3 +1074,17 @@ class BaseNovelScraper(ABC):
             Provider name string
         """
         pass
+
+    async def cleanup(self):
+        """Clean up resources including cache manager."""
+        if self.cache_manager:
+            self.cache_manager.close()
+            logger.debug("Cache manager closed")
+
+    async def __aenter__(self):
+        """Async context manager entry."""
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """Async context manager exit."""
+        await self.cleanup()

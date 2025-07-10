@@ -67,6 +67,63 @@ preferences:
     auto_sync: true              # Automatically sync with filesystem
     backup_enabled: true         # Enable automatic database backups
     target_size: [600, 800]      # Target image size [width, height]
+
+  # Cache Preferences
+  # Control web page caching for improved performance
+  cache:
+    enabled: true                # Enable/disable HTTP response caching
+    directory: null              # Cache directory (null = default ~/.wn-dl/cache)
+
+    # Size and Storage Settings
+    size_limit: "1GB"           # Maximum cache size (supports: KB, MB, GB, TB)
+    compression: true            # Enable gzip compression for cached content
+    compression_level: 6         # Compression level (1-9, higher = better compression)
+
+    # Time-based Settings
+    default_ttl: 3600           # Default cache TTL in seconds (1 hour)
+    max_ttl: 86400              # Maximum cache TTL in seconds (24 hours)
+    min_ttl: 300                # Minimum cache TTL in seconds (5 minutes)
+
+    # HTTP Cache Validation
+    respect_cache_headers: true  # Honor HTTP Cache-Control, Expires headers
+    validate_etag: true         # Use ETag for cache validation
+    validate_last_modified: true # Use Last-Modified for cache validation
+    conditional_requests: true   # Use conditional requests (If-None-Match, If-Modified-Since)
+
+    # Cache Behavior
+    cache_errors: false         # Cache HTTP error responses (4xx, 5xx)
+    cache_redirects: true       # Cache redirect responses (3xx)
+    ignore_query_params: []     # Query parameters to ignore in cache keys
+
+    # Cleanup and Maintenance
+    auto_cleanup: true          # Automatically clean expired entries
+    cleanup_interval: 3600      # Cleanup interval in seconds (1 hour)
+    max_entries: 10000          # Maximum number of cached entries
+
+    # Per-Provider Settings
+    # Override cache settings for specific providers
+    providers:
+      novelfull:
+        enabled: true           # Enable caching for NovelFull
+        ttl: 7200              # 2 hours TTL for NovelFull pages
+        size_limit: "200MB"    # Provider-specific size limit
+
+      novelbin:
+        enabled: false         # Disable caching for problematic providers
+        ttl: 1800             # 30 minutes TTL
+
+      novelbuddy:
+        enabled: true
+        ttl: 3600             # 1 hour TTL
+        cache_ajax: true      # Cache AJAX responses
+
+      royalroad:
+        enabled: true
+        ttl: 14400            # 4 hours TTL (stable content)
+
+      wuxiaworld:
+        enabled: true
+        ttl: 10800            # 3 hours TTL
     
   # Advanced Preferences
   # Additional customization options
@@ -75,7 +132,7 @@ preferences:
     max_retries: 3               # Maximum retry attempts for failed requests
     retry_delay: 1.0             # Delay between retries in seconds
     
-    # Cache settings
+    # Cache settings (deprecated - use cache section below)
     enable_cache: false          # Enable request caching
     cache_duration: 3600         # Cache duration in seconds
     

@@ -64,6 +64,34 @@ class UserPreferences:
     auto_sync_filesystem: bool = True  # Automatically sync with filesystem
     database_backup_enabled: bool = True  # Enable automatic database backups
 
+    # Cache preferences
+    cache_enabled: bool = True  # Enable HTTP response caching
+    cache_directory: Optional[str] = None  # Cache directory path
+    cache_size_limit: str = "1GB"  # Maximum cache size
+    cache_default_ttl: int = 3600  # Default cache TTL in seconds
+    cache_compression: bool = True  # Enable cache compression
+    cache_respect_headers: bool = True  # Honor HTTP cache headers
+    cache_provider_settings: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+
+    def get_cache_config(self):
+        """Get cache configuration from user preferences."""
+        from .cache_config import CacheConfig, ProviderCacheConfig
+
+        # Convert provider settings
+        providers = {}
+        for provider_name, settings in self.cache_provider_settings.items():
+            providers[provider_name] = ProviderCacheConfig(**settings)
+
+        return CacheConfig(
+            enabled=self.cache_enabled,
+            directory=self.cache_directory,
+            size_limit=self.cache_size_limit,
+            default_ttl=self.cache_default_ttl,
+            compression=self.cache_compression,
+            respect_cache_headers=self.cache_respect_headers,
+            providers=providers,
+        )
+
 
 class UserConfigManager:
     """Manages user-specific configuration with cross-platform support."""

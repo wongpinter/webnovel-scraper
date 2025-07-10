@@ -514,8 +514,16 @@ class NovelProcessor:
             # Load provider configuration
             provider_config = get_provider_config(provider_name)
 
-            # Create scraper
-            scraper = get_scraper_for_url(novel_url, provider_config)
+            # Get cache configuration from user preferences
+            cache_config = None
+            if hasattr(self.user_preferences, "get_cache_config"):
+                cache_config = self.user_preferences.get_cache_config()
+                logger.debug(
+                    f"Cache configuration loaded: enabled={cache_config.enabled}"
+                )
+
+            # Create scraper with cache configuration
+            scraper = get_scraper_for_url(novel_url, provider_config, cache_config)
 
             if not scraper:
                 logger.error(f"Failed to create scraper for provider: {provider_name}")

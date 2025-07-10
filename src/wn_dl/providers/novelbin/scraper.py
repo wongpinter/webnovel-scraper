@@ -78,7 +78,7 @@ class NovelBinScraper(BaseNovelScraper):
             logger.error(f"Invalid URL for NovelBin: {novel_url}")
             return None
 
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             logger.error(f"Failed to fetch novel page: {novel_url}")
             return None
@@ -219,7 +219,7 @@ class NovelBinScraper(BaseNovelScraper):
         """
         logger.info("Using fallback method for chapter list extraction")
 
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             logger.error(f"Failed to fetch novel page for chapter list: {novel_url}")
             return []
@@ -279,7 +279,7 @@ class NovelBinScraper(BaseNovelScraper):
         """
         logger.debug(f"Starting robust chapter extraction for: {chapter_url}")
 
-        soup = await self._get_soup(chapter_url)
+        soup = await self._get_soup_cached(chapter_url)
         if soup is None:
             logger.error(f"Failed to fetch chapter page: {chapter_url}")
             return None

@@ -54,6 +54,7 @@ dependencies = [
     "psutil>=7.0.0",
     "markdownify>=0.11.6",
     "sqlalchemy>=2.0.0",
+    "diskcache>=5.6.0",
 ]
 
 [project.optional-dependencies]
@@ -175,6 +176,7 @@ markers = [
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
     "network: marks tests that require network access",
+    "asyncio: marks tests as async tests",
 ]
 asyncio_mode = "auto"
 
@@ -220,5 +222,6 @@ exclude = [
 [dependency-groups]
 dev = [
     "pytest>=8.3.5",
+    "pytest-asyncio>=0.24.0",
     "pytest-cov>=5.0.0",
 ]

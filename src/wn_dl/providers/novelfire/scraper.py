@@ -41,7 +41,7 @@ class NovelFireScraper(BaseNovelScraper):
             logger.error(f"Invalid URL for NovelFire: {novel_url}")
             return None
 
-        soup = await self._get_soup(novel_url)
+        soup = await self._get_soup_cached(novel_url)
         if soup is None:
             logger.error(f"Failed to fetch novel page: {novel_url}")
             return None
@@ -101,7 +101,7 @@ class NovelFireScraper(BaseNovelScraper):
             page_url = f"{chapters_url}?page={page}"
             logger.info(f"Fetching chapter page {page}: {page_url}")
 
-            soup = await self._get_soup(page_url)
+            soup = await self._get_soup_cached(page_url)
             if soup is None:
                 logger.error(f"Failed to fetch chapter page {page}: {page_url}")
                 break
@@ -135,7 +135,7 @@ class NovelFireScraper(BaseNovelScraper):
         Returns:
             ChapterData object or None if extraction failed
         """
-        soup = await self._get_soup(chapter_url)
+        soup = await self._get_soup_cached(chapter_url)
         if soup is None:
             logger.error(f"Failed to fetch chapter: {chapter_url}")
             return None
