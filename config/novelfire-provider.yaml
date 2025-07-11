@@ -60,11 +60,11 @@ chapter_discovery:
 
 # Chapter downloading settings
 chapter_downloading:
-  max_concurrent: 15 # Maximum concurrent chapter downloads (moderate for NovelFire)
-  chunk_size: 25 # Number of chapters to process in each chunk
+  max_concurrent: 8 # Maximum concurrent chapter downloads (reduced for stability)
+  chunk_size: 20 # Number of chapters to process in each chunk
   retry_failed: true # Retry failed chapter downloads
-  max_retries: 3 # Maximum retries for failed chapters
-  delay_between_chunks: 1.5 # Delay in seconds between chunks
+  max_retries: 5 # Maximum retries for failed chapters (increased)
+  delay_between_chunks: 2.0 # Delay in seconds between chunks (increased)
 
 # Content processing settings
 content_cleaning:

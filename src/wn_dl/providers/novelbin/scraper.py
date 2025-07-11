@@ -485,6 +485,8 @@ class NovelBinScraper(BaseNovelScraper):
 
     def _extract_alternative_names(self, soup: BeautifulSoup) -> List[str]:
         """Extract alternative names."""
+        import re
+
         # Look for alternative names in info section
         alt_names = []
 
@@ -536,6 +538,8 @@ class NovelBinScraper(BaseNovelScraper):
 
     def _extract_novel_id(self, novel_url: str) -> Optional[str]:
         """Extract novel ID from URL."""
+        import re
+
         # NovelBin URLs typically have format: /b/novel-slug
         match = re.search(r"/b/([^/]+)", novel_url)
         if match:
@@ -787,6 +791,8 @@ class NovelBinScraper(BaseNovelScraper):
 
     def _extract_chapter_number(self, title: str, url: str) -> Optional[int]:
         """Extract chapter number from title or URL."""
+        import re
+
         # Try to extract from title first
         if title:
             match = re.search(r"chapter\s*(\d+)", title, re.I)

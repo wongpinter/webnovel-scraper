@@ -532,6 +532,8 @@ class NovelFullScraper(BaseNovelScraper):
         if not text:
             return ""
 
+        import re
+
         # Convert to lowercase for ad detection (but preserve original case for output)
         text_lower = text.lower()
 
@@ -681,6 +683,8 @@ class NovelFullScraper(BaseNovelScraper):
         """
         if not text:
             return ""
+
+        import re
 
         # Markdown characters that need escaping in content
         # Note: We're being selective here - only escaping characters that commonly

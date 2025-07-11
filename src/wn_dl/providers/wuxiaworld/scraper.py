@@ -614,6 +614,8 @@ class WuxiaworldScraper(BaseNovelScraper):
 
     def _clean_chapter_content(self, content_element) -> str:
         """Clean and format chapter content."""
+        import re
+
         # Get cleaning configuration
         cleaning_config = self.config.get("content_cleaning", {})
         remove_selectors = cleaning_config.get("remove_selectors", [])
@@ -699,6 +701,8 @@ class WuxiaworldScraper(BaseNovelScraper):
         """Remove advertisement content from text."""
         if not text:
             return ""
+
+        import re
 
         # Common ad patterns to remove
         ad_patterns = [
@@ -898,6 +902,8 @@ class WuxiaworldScraper(BaseNovelScraper):
 
     def _extract_alternative_names(self, soup: BeautifulSoup) -> List[str]:
         """Extract alternative names from the page."""
+        import re
+
         selectors = self.config.get("selectors", {})
         alt_names_selector = selectors.get(
             "alternative_names",
@@ -947,6 +953,8 @@ class WuxiaworldScraper(BaseNovelScraper):
 
     def _extract_rating_count(self, soup: BeautifulSoup) -> Optional[int]:
         """Extract rating count from the page."""
+        import re
+
         selectors = self.config.get("selectors", {})
         rating_count_selector = selectors.get(
             "rating_count", ".post-total-rating .total"

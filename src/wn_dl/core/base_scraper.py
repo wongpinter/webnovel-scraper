@@ -976,6 +976,8 @@ class BaseNovelScraper(ABC):
         if not raw_title:
             return None
 
+        import re
+
         # Basic cleanup
         extracted_title = raw_title.strip()
 
@@ -1002,10 +1004,10 @@ class BaseNovelScraper(ABC):
 
         # Remove common prefixes that got captured
         prefixes_to_remove = [
-            r"^chapter\s+\d+\s*[–—-:]\s*",
-            r"^ch\.?\s+\d+\s*[–—-:]\s*",
-            r"^episode\s+\d+\s*[–—-:]\s*",
-            r"^part\s+\d+\s*[–—-:]\s*",
+            r"^chapter\s+\d+\s*[–—\-:]\s*",
+            r"^ch\.?\s+\d+\s*[–—\-:]\s*",
+            r"^episode\s+\d+\s*[–—\-:]\s*",
+            r"^part\s+\d+\s*[–—\-:]\s*",
         ]
 
         for prefix in prefixes_to_remove:

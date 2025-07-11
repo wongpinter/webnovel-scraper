@@ -453,6 +453,8 @@ class NovelFireScraper(BaseNovelScraper):
         if not content:
             return ""
 
+        import re
+
         # Remove excessive newlines
         content = re.sub(r"\n{3,}", "\n\n", content)
 
@@ -467,6 +469,8 @@ class NovelFireScraper(BaseNovelScraper):
         """Clean and normalize chapter content."""
         if not content:
             return ""
+
+        import re
 
         # Apply text processing from config
         text_processing = self.config.get("content_cleaning", {}).get(

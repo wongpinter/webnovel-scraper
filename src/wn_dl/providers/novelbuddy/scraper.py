@@ -145,6 +145,8 @@ class NovelBuddyScraper(BaseNovelScraper):
         Returns:
             Novel ID as string or None if not found
         """
+        import re
+
         try:
             # Look for bookId variable
             bookid_pattern = r"var\s+bookId\s*=\s*(\d+)"

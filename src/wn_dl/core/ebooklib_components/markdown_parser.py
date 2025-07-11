@@ -225,26 +225,46 @@ class MarkdownParser:
         if not chapters_content.strip():
             return chapters
 
-        # Split by chapter headings (H2)
+        # Split by chapter headings (H2) but be smarter about it
         chapter_pattern = r"^## (.+?)(?=\{#(.+?)\})?$"
-        chapter_splits = re.split(r"^## ", chapters_content, flags=re.MULTILINE)
 
-        # First split is usually empty or content before first chapter
-        if chapter_splits and not chapter_splits[0].strip():
-            chapter_splits = chapter_splits[1:]
+        # Find all H2 headings and their positions
+        import re
+
+        h2_matches = list(
+            re.finditer(r"^## (.+?)(?:\{#(.+?)\})?$", chapters_content, re.MULTILINE)
+        )
+
+        if not h2_matches:
+            return chapters
 
         chapter_number = 1
-        for chapter_text in chapter_splits:
-            if not chapter_text.strip():
+        for i, match in enumerate(h2_matches):
+            # Get the title from the match
+            title_line = match.group(1).strip()
+
+            # Determine if this is a real chapter heading or just a content heading
+            is_chapter_heading = self._is_chapter_heading(title_line, chapter_number)
+
+            if not is_chapter_heading:
                 continue
 
-            # Extract title and anchor from first line
-            lines = chapter_text.split("\n", 1)
-            if not lines:
-                continue
+            # Find the start and end positions for this chapter's content
+            content_start = match.end()
 
-            title_line = lines[0].strip()
-            content = lines[1] if len(lines) > 1 else ""
+            # Find the next chapter heading (if any)
+            next_chapter_match = None
+            for j in range(i + 1, len(h2_matches)):
+                next_title = h2_matches[j].group(1).strip()
+                if self._is_chapter_heading(next_title, chapter_number + 1):
+                    next_chapter_match = h2_matches[j]
+                    break
+
+            if next_chapter_match:
+                content_end = next_chapter_match.start()
+                content = chapters_content[content_start:content_end].strip()
+            else:
+                content = chapters_content[content_start:].strip()
 
             # Parse title and anchor
             title, anchor = self._parse_chapter_title_and_anchor(title_line)
@@ -503,6 +523,11 @@ class MarkdownParser:
             if not paragraph.strip():
                 continue
 
+            # Check for Unicode-based ads first (like 𝚋𝚎ｄ𝚗ｏｖ𝚎𝚕．ｃｏ𝚖)
+            if self._is_unicode_advertisement(paragraph):
+                logger.debug(f"Removing Unicode advertisement: {paragraph[:50]}...")
+                continue
+
             # Convert to lowercase for pattern matching (preserve original case)
             paragraph_lower = paragraph.lower().strip()
 
@@ -609,6 +634,317 @@ class MarkdownParser:
                 cleaned_paragraphs.append(paragraph)
 
         return "\n\n".join(cleaned_paragraphs)
+
+    def _is_chapter_heading(self, title: str, expected_chapter_number: int) -> bool:
+        """
+        Determine if an H2 heading is a real chapter heading or just a content heading.
+
+        Args:
+            title: The heading text
+            expected_chapter_number: The expected chapter number
+
+        Returns:
+            True if this is a real chapter heading
+        """
+        import re
+
+        if not title:
+            return False
+
+        title_lower = title.lower().strip()
+
+        # Check for explicit chapter patterns
+        chapter_patterns = [
+            r"^chapter\s+\d+",
+            r"^ch\.?\s*\d+",
+            r"^episode\s+\d+",
+            r"^part\s+\d+",
+            r"^\d+\.\s+",  # "1. Title"
+            r"^volume\s+\d+",
+            r"^book\s+\d+",
+        ]
+
+        for pattern in chapter_patterns:
+            if re.search(pattern, title_lower):
+                return True
+
+        # Check if it's just a number (like "2570 Requirements")
+        # This is likely a content heading, not a chapter heading
+        if re.match(r"^\d+\s+\w+", title):
+            return False
+
+        # Check if it contains "chapter" in the title
+        if "chapter" in title_lower:
+            return True
+
+        # If it's the first heading and doesn't match patterns, it might be a chapter
+        if expected_chapter_number == 1:
+            return True
+
+        # Default to False for ambiguous cases
+        return False
+
+    def _is_unicode_advertisement(self, text: str) -> bool:
+        """
+        Detect Unicode-based advertisements that use special characters to bypass detection.
+
+        Examples:
+        - 𝚋𝚎ｄ𝚗ｏｖ𝚎𝚕．ｃｏ𝚖 (mathematical alphanumeric symbols + fullwidth)
+        - ｂｅｄｎｏｖｅｌ．ｃｏｍ (fullwidth characters)
+        - 𝒃𝒆𝒅𝒏𝒐𝒗𝒆𝒍.𝒄𝒐𝒎 (mathematical script)
+
+        Args:
+            text: Text to check for Unicode-based ads
+
+        Returns:
+            True if text appears to be a Unicode-based advertisement
+        """
+        import re
+        import unicodedata
+
+        if not text or len(text.strip()) > 200:  # Ads are usually short
+            return False
+
+        text = text.strip()
+
+        # Check for high concentration of special Unicode characters
+        special_unicode_count = 0
+        total_chars = len(text)
+
+        # Count characters from suspicious Unicode blocks
+        for char in text:
+            category = unicodedata.category(char)
+            name = unicodedata.name(char, "")
+
+            # Mathematical Alphanumeric Symbols (U+1D400–U+1D7FF)
+            if "\U0001d400" <= char <= "\U0001d7ff":
+                special_unicode_count += 1
+            # Fullwidth forms (U+FF00–U+FFEF)
+            elif "\uff00" <= char <= "\uffef":
+                special_unicode_count += 1
+            # Mathematical operators and symbols
+            elif category.startswith("Sm") or category.startswith("So"):
+                special_unicode_count += 1
+            # Other suspicious patterns
+            elif any(
+                keyword in name.lower()
+                for keyword in [
+                    "mathematical",
+                    "fullwidth",
+                    "circled",
+                    "squared",
+                    "negative",
+                ]
+            ):
+                special_unicode_count += 1
+
+        # If more than 30% of characters are special Unicode, likely an ad
+        if total_chars > 0 and (special_unicode_count / total_chars) > 0.3:
+            return True
+
+        # Convert Unicode to ASCII equivalent for pattern matching
+        ascii_equivalent = self._unicode_to_ascii(text)
+
+        # Check if ASCII equivalent matches known website patterns
+        website_patterns = [
+            r"bed?novel\.com?",
+            r"novel.*\.com?",
+            r"read.*\.com?",
+            r"chapter.*\.com?",
+            r"manga.*\.com?",
+            r"light.*novel.*\.com?",
+            r"web.*novel.*\.com?",
+            r"[a-z]+novel[a-z]*\.com?",
+            r"[a-z]*\.com?/novel",
+        ]
+
+        for pattern in website_patterns:
+            if re.search(pattern, ascii_equivalent, re.IGNORECASE):
+                return True
+
+        # Check for common ad phrases in ASCII equivalent
+        # Only check for phrases that are likely to be ads when combined with website patterns
+        ad_phrases_with_sites = [
+            "read at",
+            r"visit.*\.com",
+            r"go to.*\.com",
+            r"check out.*\.com",
+            r"latest chapter.*\.com",
+            r"free reading.*\.com",
+            "official site",
+            "original source",
+        ]
+
+        ascii_lower = ascii_equivalent.lower()
+        for phrase in ad_phrases_with_sites:
+            if re.search(phrase, ascii_lower):
+                return True
+
+        # Additional check: if text contains "visit" and a website pattern, it's likely an ad
+        if "visit" in ascii_lower and re.search(r"\w+\.\w+", ascii_lower):
+            return True
+
+        return False
+
+    def _unicode_to_ascii(self, text: str) -> str:
+        """
+        Convert Unicode characters to their ASCII equivalents for pattern matching.
+
+        Args:
+            text: Text with potential Unicode characters
+
+        Returns:
+            ASCII equivalent text
+        """
+        import unicodedata
+
+        result = []
+
+        for char in text:
+            # Try to get the ASCII equivalent
+            try:
+                # First try Unicode normalization
+                normalized = unicodedata.normalize("NFKD", char)
+                ascii_char = normalized.encode("ascii", "ignore").decode("ascii")
+
+                if ascii_char:
+                    result.append(ascii_char)
+                else:
+                    # Manual mapping for common Unicode ad characters
+                    char_mappings = {
+                        # Mathematical Alphanumeric Symbols (bold)
+                        "𝐚": "a",
+                        "𝐛": "b",
+                        "𝐜": "c",
+                        "𝐝": "d",
+                        "𝐞": "e",
+                        "𝐟": "f",
+                        "𝐠": "g",
+                        "𝐡": "h",
+                        "𝐢": "i",
+                        "𝐣": "j",
+                        "𝐤": "k",
+                        "𝐥": "l",
+                        "𝐦": "m",
+                        "𝐧": "n",
+                        "𝐨": "o",
+                        "𝐩": "p",
+                        "𝐪": "q",
+                        "𝐫": "r",
+                        "𝐬": "s",
+                        "𝐭": "t",
+                        "𝐮": "u",
+                        "𝐯": "v",
+                        "𝐰": "w",
+                        "𝐱": "x",
+                        "𝐲": "y",
+                        "𝐳": "z",
+                        # Mathematical Alphanumeric Symbols (monospace)
+                        "𝚊": "a",
+                        "𝚋": "b",
+                        "𝚌": "c",
+                        "𝚍": "d",
+                        "𝚎": "e",
+                        "𝚏": "f",
+                        "𝚐": "g",
+                        "𝚑": "h",
+                        "𝚒": "i",
+                        "𝚓": "j",
+                        "𝚔": "k",
+                        "𝚕": "l",
+                        "𝚖": "m",
+                        "𝚗": "n",
+                        "𝚘": "o",
+                        "𝚙": "p",
+                        "𝚚": "q",
+                        "𝚛": "r",
+                        "𝚜": "s",
+                        "𝚝": "t",
+                        "𝚞": "u",
+                        "𝚟": "v",
+                        "𝚠": "w",
+                        "𝚡": "x",
+                        "𝚢": "y",
+                        "𝚣": "z",
+                        # Fullwidth characters
+                        "ａ": "a",
+                        "ｂ": "b",
+                        "ｃ": "c",
+                        "ｄ": "d",
+                        "ｅ": "e",
+                        "ｆ": "f",
+                        "ｇ": "g",
+                        "ｈ": "h",
+                        "ｉ": "i",
+                        "ｊ": "j",
+                        "ｋ": "k",
+                        "ｌ": "l",
+                        "ｍ": "m",
+                        "ｎ": "n",
+                        "ｏ": "o",
+                        "ｐ": "p",
+                        "ｑ": "q",
+                        "ｒ": "r",
+                        "ｓ": "s",
+                        "ｔ": "t",
+                        "ｕ": "u",
+                        "ｖ": "v",
+                        "ｗ": "w",
+                        "ｘ": "x",
+                        "ｙ": "y",
+                        "ｚ": "z",
+                        "．": ".",
+                        "，": ",",
+                        "：": ":",
+                        "；": ";",
+                        "？": "?",
+                        "！": "!",
+                        "（": "(",
+                        "）": ")",
+                        "［": "[",
+                        "］": "]",
+                        "｛": "{",
+                        "｝": "}",
+                        # Mathematical script
+                        "𝒂": "a",
+                        "𝒃": "b",
+                        "𝒄": "c",
+                        "𝒅": "d",
+                        "𝒆": "e",
+                        "𝒇": "f",
+                        "𝒈": "g",
+                        "𝒉": "h",
+                        "𝒊": "i",
+                        "𝒋": "j",
+                        "𝒌": "k",
+                        "𝒍": "l",
+                        "𝒎": "m",
+                        "𝒏": "n",
+                        "𝒐": "o",
+                        "𝒑": "p",
+                        "𝒒": "q",
+                        "𝒓": "r",
+                        "𝒔": "s",
+                        "𝒕": "t",
+                        "𝒖": "u",
+                        "𝒗": "v",
+                        "𝒘": "w",
+                        "𝒙": "x",
+                        "𝒚": "y",
+                        "𝒛": "z",
+                    }
+
+                    if char in char_mappings:
+                        result.append(char_mappings[char])
+                    else:
+                        # Keep the original character if no mapping found
+                        result.append(char)
+
+            except Exception:
+                # If all else fails, keep the original character
+                result.append(char)
+
+        return "".join(result)
 
     def _remove_pandoc_markup(self, content: str) -> str:
         """
