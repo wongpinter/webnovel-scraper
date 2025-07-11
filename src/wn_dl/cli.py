@@ -2424,22 +2424,25 @@ def regenerate_novel(
 
                     try:
                         # Call generate_epub directly to avoid ctx.invoke issues
-                        from wn_dl.core.config_manager import ConfigManager
+                        from wn_dl.config import ConfigManager
                         from wn_dl.core.epub_generator import EPUBGenerator
 
                         # Get user preferences for configuration
                         user_preferences = ctx.obj.get("user_preferences")
                         config_manager = ConfigManager()
-                        config = config_manager.load_config()
+                        config = config_manager.get_app_config()
 
                         # Apply font preference if specified
                         if font:
                             config.setdefault("epub", {})["font"] = font
 
+                        # Apply use_ebooklib preference if specified
+                        if use_ebooklib:
+                            config.setdefault("epub", {})["use_ebooklib"] = True
+
                         # Create EPUB generator
                         epub_generator = EPUBGenerator(
                             config,
-                            force_ebooklib=use_ebooklib,
                             silent=True,  # Silent for bulk operations
                         )
 
@@ -2478,22 +2481,24 @@ def regenerate_novel(
                         console.print(f"[blue]Regenerating EPUB for: {title}[/blue]")
 
                     # Call generate_epub directly to avoid ctx.invoke issues
-                    from wn_dl.core.config_manager import ConfigManager
+                    from wn_dl.config import ConfigManager
                     from wn_dl.core.epub_generator import EPUBGenerator
 
                     # Get user preferences for configuration
                     user_preferences = ctx.obj.get("user_preferences")
                     config_manager = ConfigManager()
-                    config = config_manager.load_config()
+                    config = config_manager.get_app_config()
 
                     # Apply font preference if specified
                     if font:
                         config.setdefault("epub", {})["font"] = font
 
+                    # Apply use_ebooklib preference if specified
+                    if use_ebooklib:
+                        config.setdefault("epub", {})["use_ebooklib"] = True
+
                     # Create EPUB generator
-                    epub_generator = EPUBGenerator(
-                        config, force_ebooklib=use_ebooklib, silent=silent
-                    )
+                    epub_generator = EPUBGenerator(config, silent=silent)
 
                     # Generate EPUB
                     result = epub_generator.generate_epub(
@@ -3092,6 +3097,277 @@ def import_novels(ctx, directory: Path, dry_run: bool, force_update: bool):
 
     except Exception as e:
         console.print(f"[red]Error importing novels: {e}[/red]")
+        sys.exit(1)
+
+
+@novels.command("copy-epubs")
+@click.option(
+    "--output",
+    "-o",
+    help="Output directory to copy EPUBs to",
+    type=click.Path(file_okay=False, dir_okay=True, path_type=Path),
+    required=True,
+)
+@click.option(
+    "--directory",
+    "-d",
+    help="Directory to scan for novels (uses user preference if not specified)",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
+    default=None,
+)
+@click.option(
+    "--status-filter",
+    "-s",
+    help="Filter novels by status (complete, ongoing, hiatus, dropped, etc.)",
+    default=None,
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Show what would be copied without actually copying",
+)
+@click.option(
+    "--overwrite",
+    is_flag=True,
+    help="Overwrite existing files in output directory",
+)
+@click.pass_context
+def copy_epubs(
+    ctx,
+    output: Path,
+    directory: Optional[Path],
+    status_filter: Optional[str],
+    dry_run: bool,
+    overwrite: bool,
+):
+    """Copy all EPUB files to a directory with status suffixes for easy transfer to e-readers."""
+    try:
+        import shutil
+
+        from wn_dl.core.novel_database_service import NovelDatabaseService
+        from wn_dl.core.novel_discovery import NovelDiscoveryService
+
+        # Get user preferences
+        user_preferences = ctx.obj.get("user_preferences")
+
+        # Use provided directory or fall back to user preference
+        if directory is None:
+            if user_preferences and user_preferences.input_directory:
+                directory = Path(user_preferences.input_directory)
+            else:
+                directory = Path.cwd()
+
+        # Create output directory if it doesn't exist
+        if not dry_run:
+            output.mkdir(parents=True, exist_ok=True)
+            console.print(f"[green]📁 Output directory: {output}[/green]")
+        else:
+            console.print(
+                f"[yellow]📁 Would create output directory: {output}[/yellow]"
+            )
+
+        # Initialize database service - prefer database for faster scanning
+        db_service = None
+        novels_with_epub = []
+
+        if user_preferences and user_preferences.enable_database:
+            try:
+                console.print(
+                    f"[cyan]📚 Using database for fast EPUB scanning...[/cyan]"
+                )
+                db_service = NovelDatabaseService(user_preferences.database_path)
+
+                # Get all novels with EPUB files from database
+                all_novels = db_service.get_all_novels()
+                db_novels_with_epub = [
+                    novel
+                    for novel in all_novels
+                    if novel.has_epub and novel.epub_file_path
+                ]
+
+                console.print(
+                    f"[cyan]Found {len(db_novels_with_epub)} novels with EPUB files in database[/cyan]"
+                )
+
+                # Convert database novels to a format compatible with the rest of the code
+                class DatabaseNovel:
+                    def __init__(self, db_novel):
+                        self.title = (
+                            db_novel.metadata.title if db_novel.metadata else "Unknown"
+                        )
+                        self.epub_file = (
+                            Path(db_novel.epub_file_path)
+                            if db_novel.epub_file_path
+                            else None
+                        )
+                        self.status = self._extract_status(db_novel)
+                        self.has_epub = db_novel.has_epub
+
+                    def _extract_status(self, db_novel):
+                        if not db_novel.metadata:
+                            return "unknown"
+                        if hasattr(db_novel.metadata, "status"):
+                            return db_novel.metadata.status.lower()
+                        elif hasattr(db_novel.metadata, "novel_status"):
+                            return db_novel.metadata.novel_status.lower()
+                        return "unknown"
+
+                novels_with_epub = [
+                    DatabaseNovel(novel)
+                    for novel in db_novels_with_epub
+                    if novel.epub_file_path and Path(novel.epub_file_path).exists()
+                ]
+
+                console.print(
+                    f"[cyan]Verified {len(novels_with_epub)} EPUB files exist on disk[/cyan]"
+                )
+
+            except Exception as e:
+                console.print(f"[yellow]Warning: Could not use database: {e}[/yellow]")
+                console.print(
+                    f"[yellow]Falling back to filesystem scanning...[/yellow]"
+                )
+                db_service = None
+
+        # Fallback to filesystem scanning if database is not available
+        if not novels_with_epub:
+            console.print(f"[cyan]📚 Scanning filesystem in: {directory}[/cyan]")
+
+            # Initialize discovery service
+            discovery_service = NovelDiscoveryService()
+            novels = discovery_service.discover_novels(directory)
+
+            if not novels:
+                console.print(
+                    "[yellow]No novels found in the specified directory[/yellow]"
+                )
+                return
+
+            # Filter novels that have EPUB files
+            novels_with_epub = [
+                novel for novel in novels if novel.has_epub and novel.epub_file
+            ]
+
+            if not novels_with_epub:
+                console.print("[yellow]No novels with EPUB files found[/yellow]")
+                return
+
+            console.print(
+                f"[cyan]Found {len(novels_with_epub)} novels with EPUB files[/cyan]"
+            )
+
+        # Process each novel
+        stats = {"copied": 0, "skipped": 0, "errors": 0}
+
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TaskProgressColumn(),
+            TimeElapsedColumn(),
+            console=console,
+        ) as progress:
+            task = progress.add_task("Copying EPUBs...", total=len(novels_with_epub))
+
+            for novel in novels_with_epub:
+                try:
+                    progress.update(
+                        task, description=f"Processing {novel.title[:30]}..."
+                    )
+
+                    # Get novel status - either from database novel object or filesystem novel
+                    if hasattr(novel, "status"):
+                        # Database novel already has status
+                        novel_status = novel.status
+                    else:
+                        # Filesystem novel - try to get status from database
+                        novel_status = "unknown"
+                        if db_service:
+                            try:
+                                db_novel = db_service.get_novel_by_title(novel.title)
+                                if db_novel and db_novel.metadata:
+                                    # Extract status from metadata
+                                    if hasattr(db_novel.metadata, "status"):
+                                        novel_status = db_novel.metadata.status.lower()
+                                    elif hasattr(db_novel.metadata, "novel_status"):
+                                        novel_status = (
+                                            db_novel.metadata.novel_status.lower()
+                                        )
+                            except Exception:
+                                pass  # Continue with unknown status
+
+                    # Apply status filter if specified
+                    if status_filter and novel_status != status_filter.lower():
+                        stats["skipped"] += 1
+                        progress.advance(task)
+                        continue
+
+                    # Create output filename with status suffix
+                    epub_file = novel.epub_file
+                    original_name = epub_file.stem
+                    extension = epub_file.suffix
+
+                    # Clean status for filename (replace spaces, special chars)
+                    clean_status = novel_status.replace(" ", "_").replace("-", "_")
+                    clean_status = "".join(
+                        c for c in clean_status if c.isalnum() or c == "_"
+                    )
+
+                    new_filename = f"{original_name}_{clean_status}{extension}"
+                    output_file = output / new_filename
+
+                    # Check if file already exists
+                    if output_file.exists() and not overwrite:
+                        console.print(
+                            f"[yellow]⏭️ Skipping {new_filename} (already exists)[/yellow]"
+                        )
+                        stats["skipped"] += 1
+                        progress.advance(task)
+                        continue
+
+                    if dry_run:
+                        console.print(
+                            f"[blue]Would copy: {epub_file.name} → {new_filename}[/blue]"
+                        )
+                        stats["copied"] += 1
+                    else:
+                        # Copy the file
+                        shutil.copy2(epub_file, output_file)
+                        console.print(
+                            f"[green]✅ Copied: {epub_file.name} → {new_filename}[/green]"
+                        )
+                        stats["copied"] += 1
+
+                except Exception as e:
+                    console.print(f"[red]❌ Error processing {novel.title}: {e}[/red]")
+                    stats["errors"] += 1
+
+                progress.advance(task)
+
+        # Close database connection
+        if db_service:
+            db_service.close()
+
+        # Display results
+        console.print(f"\n[green]✅ Copy operation completed![/green]")
+        if dry_run:
+            console.print(f"[blue]📋 Would copy: {stats['copied']} EPUB files[/blue]")
+        else:
+            console.print(f"[green]📚 Copied: {stats['copied']} EPUB files[/green]")
+        console.print(f"[yellow]⏭️ Skipped: {stats['skipped']} files[/yellow]")
+        if stats["errors"] > 0:
+            console.print(f"[red]❌ Errors: {stats['errors']} files[/red]")
+
+        if not dry_run and stats["copied"] > 0:
+            console.print(
+                f"\n[bold green]📁 All EPUBs copied to: {output}[/bold green]"
+            )
+            console.print(
+                "[cyan]💡 Files are renamed with status suffixes for easy identification[/cyan]"
+            )
+
+    except Exception as e:
+        console.print(f"[red]Error copying EPUBs: {e}[/red]")
         sys.exit(1)
 
 
