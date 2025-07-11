@@ -101,6 +101,11 @@ content_cleaning:
     enhance_titles_from_content: true # Extract better titles from chapter content
     title_search_paragraphs: 3 # Number of paragraphs to search for titles
 
+    # Intelligent title merging (prevents "no HTML content" warnings)
+    intelligent_title_merging: true # Merge duplicate chapter headings intelligently
+    remove_redundant_headings: true # Remove redundant H2 headings from content
+    prefer_descriptive_titles: true # Choose more descriptive titles over simple ones
+
 # Cover image processing
 cover_processing:
   enabled: true

@@ -238,39 +238,81 @@ class MarkdownParser:
         if not h2_matches:
             return chapters
 
+        # Check if intelligent title merging is enabled
+        # Support multiple config structures: content_cleaning.text_processing, content_cleaning, and content_processing
+        content_cleaning = self.config.get("content_cleaning", {})
+        content_processing = self.config.get(
+            "content_processing", {}
+        )  # NovelFull uses this
+        text_processing = content_cleaning.get("text_processing", {})
+
+        # Check all possible locations (don't use 'or' with defaults as it ignores False values)
+        intelligent_merging_enabled = True  # Default value
+        if "intelligent_title_merging" in text_processing:
+            intelligent_merging_enabled = text_processing["intelligent_title_merging"]
+        elif "intelligent_title_merging" in content_cleaning:
+            intelligent_merging_enabled = content_cleaning["intelligent_title_merging"]
+        elif "intelligent_title_merging" in content_processing:
+            intelligent_merging_enabled = content_processing[
+                "intelligent_title_merging"
+            ]
+
+        if intelligent_merging_enabled:
+            # Group chapter headings by chapter number to handle merging
+            chapter_groups = self._group_chapters_by_number(h2_matches)
+        else:
+            # Use legacy behavior - treat ALL H2 headings as separate chapters
+            chapter_groups = [
+                [(match.group(1).strip(), match, i)]
+                for i, match in enumerate(h2_matches)
+            ]
+
         chapter_number = 1
-        for i, match in enumerate(h2_matches):
-            # Get the title from the match
-            title_line = match.group(1).strip()
+        for group_index, chapter_group in enumerate(chapter_groups):
+            # Get the best title from the group
+            best_title, content_start, _ = self._select_best_title_from_group(
+                chapter_group, chapters_content
+            )
 
-            # Determine if this is a real chapter heading or just a content heading
-            is_chapter_heading = self._is_chapter_heading(title_line, chapter_number)
-
-            if not is_chapter_heading:
+            if not best_title:
                 continue
 
-            # Find the start and end positions for this chapter's content
-            content_start = match.end()
+            # Find content end (start of next chapter group)
+            content_end = None
+            if group_index + 1 < len(chapter_groups):
+                next_group = chapter_groups[group_index + 1]
+                if next_group:
+                    # Content ends at the start of the next chapter group
+                    next_title, next_match, next_index = next_group[0]
+                    content_end = next_match.start()
 
-            # Find the next chapter heading (if any)
-            next_chapter_match = None
-            for j in range(i + 1, len(h2_matches)):
-                next_title = h2_matches[j].group(1).strip()
-                if self._is_chapter_heading(next_title, chapter_number + 1):
-                    next_chapter_match = h2_matches[j]
-                    break
-
-            if next_chapter_match:
-                content_end = next_chapter_match.start()
+            # Extract content for this chapter
+            if content_end is not None:
                 content = chapters_content[content_start:content_end].strip()
             else:
                 content = chapters_content[content_start:].strip()
 
+            # Remove redundant titles from content if enabled
+            if intelligent_merging_enabled:
+                # Check for remove_redundant_headings setting (don't use 'or' with defaults)
+                remove_redundant = True  # Default value
+                if "remove_redundant_headings" in text_processing:
+                    remove_redundant = text_processing["remove_redundant_headings"]
+                elif "remove_redundant_headings" in content_cleaning:
+                    remove_redundant = content_cleaning["remove_redundant_headings"]
+                elif "remove_redundant_headings" in content_processing:
+                    remove_redundant = content_processing["remove_redundant_headings"]
+                if remove_redundant:
+                    content = self._remove_redundant_titles_from_group(
+                        content, chapter_group, best_title
+                    )
+                    content = self._remove_all_redundant_headings(content, best_title)
+
             # Parse title and anchor
-            title, anchor = self._parse_chapter_title_and_anchor(title_line)
+            title, anchor = self._parse_chapter_title_and_anchor(best_title)
 
             if not title:
-                logger.warning(f"Skipping chapter with empty title: {title_line}")
+                logger.warning(f"Skipping chapter with empty title: {best_title}")
                 continue
 
             # Debug logging for problematic chapters
@@ -653,27 +695,38 @@ class MarkdownParser:
 
         title_lower = title.lower().strip()
 
-        # Check for explicit chapter patterns
-        chapter_patterns = [
-            r"^chapter\s+\d+",
-            r"^ch\.?\s*\d+",
-            r"^episode\s+\d+",
-            r"^part\s+\d+",
-            r"^\d+\.\s+",  # "1. Title"
-            r"^volume\s+\d+",
-            r"^book\s+\d+",
+        # Check for explicit chapter patterns that start with "Chapter"
+        chapter_start_patterns = [
+            r"^chapter\s+\d+",  # "Chapter 1981"
+            r"^ch\.?\s*\d+",  # "Ch. 1981" or "Ch 1981"
+            r"^episode\s+\d+",  # "Episode 1981"
+            r"^part\s+\d+",  # "Part 1981"
+            r"^\d+\.\s+",  # "1981. Title"
+            r"^volume\s+\d+",  # "Volume 1981"
+            r"^book\s+\d+",  # "Book 1981"
         ]
 
-        for pattern in chapter_patterns:
+        for pattern in chapter_start_patterns:
             if re.search(pattern, title_lower):
                 return True
 
-        # Check if it's just a number (like "2570 Requirements")
+        # Check if it's just a number followed by text (like "2570 Requirements")
         # This is likely a content heading, not a chapter heading
         if re.match(r"^\d+\s+\w+", title):
             return False
 
-        # Check if it contains "chapter" in the title
+        # Check for content headings that contain "chapter" but are not real chapters
+        # These are usually in the format "Novel Name Chapter X" or similar
+        content_heading_patterns = [
+            r"^.+\s+chapter\s+\d+$",  # "Dimensional Descent Chapter 1981"
+            r"^.+\s+ch\.?\s*\d+$",  # "Novel Name Ch. 1981"
+        ]
+
+        for pattern in content_heading_patterns:
+            if re.search(pattern, title_lower):
+                return False  # This is a content heading, not a chapter boundary
+
+        # If it contains "chapter" but doesn't match content patterns, it might be a chapter
         if "chapter" in title_lower:
             return True
 
@@ -683,6 +736,439 @@ class MarkdownParser:
 
         # Default to False for ambiguous cases
         return False
+
+    def _group_chapters_by_number(self, h2_matches: list) -> list:
+        """
+        Group H2 headings by chapter number to handle merging.
+
+        Args:
+            h2_matches: List of H2 regex matches
+
+        Returns:
+            List of chapter groups, each containing headings for the same chapter
+        """
+        chapter_groups = []
+        current_group = []
+        current_chapter_number = None
+
+        for i, match in enumerate(h2_matches):
+            title = match.group(1).strip()
+
+            # Check if this is a chapter heading
+            if not self._is_chapter_heading(title, i + 1):
+                continue
+
+            # Extract chapter number
+            chapter_number = self._extract_chapter_number_from_title(title)
+
+            if chapter_number is None:
+                # If no chapter number, treat as separate chapter
+                if current_group:
+                    chapter_groups.append(current_group)
+                    current_group = []
+                current_group.append((title, match, i))
+                chapter_groups.append(current_group)
+                current_group = []
+                current_chapter_number = None
+            elif chapter_number == current_chapter_number:
+                # Same chapter number, add to current group
+                current_group.append((title, match, i))
+            else:
+                # Different chapter number, start new group
+                if current_group:
+                    chapter_groups.append(current_group)
+                current_group = [(title, match, i)]
+                current_chapter_number = chapter_number
+
+        # Add the last group
+        if current_group:
+            chapter_groups.append(current_group)
+
+        return chapter_groups
+
+    def _select_best_title_from_group(
+        self, chapter_group: list, chapters_content: str
+    ) -> tuple:
+        """
+        Select the best title from a group of chapter headings.
+
+        Args:
+            chapter_group: List of (title, match, index) tuples for the same chapter
+            chapters_content: Full chapters content
+
+        Returns:
+            Tuple of (best_title, content_start, content_end)
+        """
+        if not chapter_group:
+            return None, None, None
+
+        if len(chapter_group) == 1:
+            # Only one title, use it
+            title, match, index = chapter_group[0]
+            content_start = match.end()
+            return title, content_start, None
+
+        # Multiple titles for the same chapter, find the best one
+        best_title = chapter_group[0][0]  # Start with first title
+
+        # Check if descriptive title preference is enabled
+        # Support multiple config structures
+        content_cleaning_config = self.config.get("content_cleaning", {})
+        content_processing_config = self.config.get("content_processing", {})
+        text_processing_config = content_cleaning_config.get("text_processing", {})
+        # Check for prefer_descriptive_titles setting (don't use 'or' with defaults)
+        prefer_descriptive = True  # Default value
+        if "prefer_descriptive_titles" in text_processing_config:
+            prefer_descriptive = text_processing_config["prefer_descriptive_titles"]
+        elif "prefer_descriptive_titles" in content_cleaning_config:
+            prefer_descriptive = content_cleaning_config["prefer_descriptive_titles"]
+        elif "prefer_descriptive_titles" in content_processing_config:
+            prefer_descriptive = content_processing_config["prefer_descriptive_titles"]
+
+        if prefer_descriptive:
+            for title, match, index in chapter_group[1:]:
+                if self._is_better_title(best_title, title):
+                    best_title = title
+        # If not preferring descriptive titles, just use the first title
+
+        # Find content boundaries
+        first_match = chapter_group[0][1]
+        content_start = first_match.end()
+
+        # Content ends at the start of the next chapter group (if any)
+        content_end = None
+        # This will be handled by the calling code
+
+        return best_title, content_start, content_end
+
+    def _remove_redundant_titles_from_group(
+        self, content: str, chapter_group: list, best_title: str
+    ) -> str:
+        """
+        Remove redundant titles from content based on the chapter group.
+
+        Args:
+            content: Chapter content
+            chapter_group: List of (title, match, index) tuples for the same chapter
+            best_title: The selected best title
+
+        Returns:
+            Cleaned content with redundant titles removed
+        """
+        titles_to_remove = []
+
+        for title, match, index in chapter_group:
+            if title != best_title and self._is_redundant_title(best_title, title):
+                titles_to_remove.append(title)
+
+        return self._remove_redundant_titles_from_content(content, titles_to_remove)
+
+    def _remove_all_redundant_headings(self, content: str, main_title: str) -> str:
+        """
+        Remove all redundant H2 headings from content that are related to the main title.
+
+        Args:
+            content: Chapter content
+            main_title: The main chapter title
+
+        Returns:
+            Cleaned content with redundant headings removed
+        """
+        import re
+
+        lines = content.split("\n")
+        cleaned_lines = []
+
+        for line in lines:
+            line_stripped = line.strip()
+
+            # Check if this line is an H2 heading
+            h2_match = re.match(r"^## (.+)$", line_stripped)
+            if h2_match:
+                heading_text = h2_match.group(1).strip()
+
+                # Check if this heading is redundant with the main title
+                if self._is_redundant_title(main_title, heading_text):
+                    continue  # Skip this redundant heading
+
+                # Check for content-style headings that should be removed
+                if self._is_content_style_heading(heading_text, main_title):
+                    continue  # Skip this content-style heading
+
+            cleaned_lines.append(line)
+
+        return "\n".join(cleaned_lines)
+
+    def _is_content_style_heading(self, heading: str, main_title: str) -> bool:
+        """
+        Check if a heading is a content-style heading that should be removed.
+
+        Args:
+            heading: The heading text to check
+            main_title: The main chapter title
+
+        Returns:
+            True if this is a content-style heading that should be removed
+        """
+        import re
+
+        # Extract chapter number from main title
+        main_chapter_number = self._extract_chapter_number_from_title(main_title)
+
+        if main_chapter_number is None:
+            return False
+
+        # Check for patterns like "2570 Requirements" (number + text)
+        if re.match(rf"^{main_chapter_number}\s+\w+", heading):
+            return True
+
+        # Check for patterns like "Dimensional Descent Chapter 1981"
+        if re.search(rf"chapter\s+{main_chapter_number}$", heading.lower()):
+            return True
+
+        return False
+
+    def _merge_chapter_titles(
+        self, main_title: str, content: str, h2_matches: list, current_index: int
+    ) -> tuple[str, str]:
+        """
+        Merge chapter titles intelligently by choosing the most complete title
+        and removing redundant titles from content.
+
+        Args:
+            main_title: The main chapter title from the heading
+            content: The chapter content
+            h2_matches: List of all H2 matches found
+            current_index: Index of the current chapter in h2_matches
+
+        Returns:
+            Tuple of (best_title, cleaned_content)
+        """
+        import re
+
+        # Find all H2 headings within this chapter's content
+        content_h2_matches = []
+        for j in range(current_index + 1, len(h2_matches)):
+            match = h2_matches[j]
+            heading_text = match.group(1).strip()
+
+            # Stop if we hit another real chapter heading
+            if self._is_chapter_heading(heading_text, j + 1):
+                break
+
+            # This is a content heading within our chapter
+            content_h2_matches.append((heading_text, match))
+
+        # Find the best title among main title and content titles
+        best_title = main_title
+        titles_to_remove = []
+
+        for content_title, match in content_h2_matches:
+            # Check if this content title is a better version of the main title
+            if self._is_better_title(main_title, content_title):
+                best_title = content_title
+                titles_to_remove.append(content_title)
+            elif self._is_redundant_title(main_title, content_title):
+                # This is a redundant title that should be removed
+                titles_to_remove.append(content_title)
+
+        # Remove redundant titles from content
+        cleaned_content = self._remove_redundant_titles_from_content(
+            content, titles_to_remove
+        )
+
+        return best_title, cleaned_content
+
+    def _is_better_title(self, main_title: str, content_title: str) -> bool:
+        """
+        Determine if a content title is better than the main title.
+
+        Args:
+            main_title: The main chapter title
+            content_title: A title found in the content
+
+        Returns:
+            True if content_title is better than main_title
+        """
+        # Extract chapter numbers for comparison
+        main_number = self._extract_chapter_number_from_title(main_title)
+        content_number = self._extract_chapter_number_from_title(content_title)
+
+        # Must have the same chapter number to be considered
+        if main_number != content_number:
+            return False
+
+        # Don't consider content titles that are in "Novel Name Chapter X" format as better
+        # These are usually content headings, not better chapter titles
+        if self._is_content_heading_format(content_title):
+            return False
+
+        # Prefer longer, more descriptive titles that start with "Chapter"
+        if content_title.lower().startswith("chapter") and len(content_title) > len(
+            main_title
+        ):
+            # Check if content title has more descriptive text after the chapter number
+            main_desc = self._extract_title_description(main_title)
+            content_desc = self._extract_title_description(content_title)
+
+            if len(content_desc) > len(main_desc):
+                return True
+
+        return False
+
+    def _is_content_heading_format(self, title: str) -> bool:
+        """
+        Check if a title is in the format of a content heading (e.g., "Novel Name Chapter X").
+
+        Args:
+            title: Title to check
+
+        Returns:
+            True if this looks like a content heading format
+        """
+        import re
+
+        title_lower = title.lower().strip()
+
+        # Check for "Novel Name Chapter X" pattern
+        if re.search(r"^.+\s+chapter\s+\d+$", title_lower):
+            return True
+
+        return False
+
+    def _is_redundant_title(self, main_title: str, content_title: str) -> bool:
+        """
+        Determine if a content title is redundant with the main title.
+
+        Args:
+            main_title: The main chapter title
+            content_title: A title found in the content
+
+        Returns:
+            True if content_title is redundant and should be removed
+        """
+        # Extract chapter numbers
+        main_number = self._extract_chapter_number_from_title(main_title)
+        content_number = self._extract_chapter_number_from_title(content_title)
+
+        # If they have the same chapter number, the content title is likely redundant
+        if main_number and content_number and main_number == content_number:
+            return True
+
+        # Check for similar titles (case-insensitive)
+        main_lower = main_title.lower().strip()
+        content_lower = content_title.lower().strip()
+
+        # If one title is contained in the other, it's likely redundant
+        if main_lower in content_lower or content_lower in main_lower:
+            return True
+
+        return False
+
+    def _extract_title_description(self, title: str) -> str:
+        """
+        Extract the descriptive part of a title (after chapter number).
+
+        Args:
+            title: Chapter title
+
+        Returns:
+            Descriptive part of the title
+        """
+        import re
+
+        # Remove chapter number patterns to get the description
+        patterns = [
+            r"^chapter\s+\d+\s*:?\s*",
+            r"^ch\.?\s*\d+\s*:?\s*",
+            r"^\d+\s*[.:]?\s*",
+        ]
+
+        description = title
+        for pattern in patterns:
+            description = re.sub(pattern, "", description, flags=re.IGNORECASE).strip()
+
+        return description
+
+    def _extract_chapter_number_from_title(self, title: str) -> Optional[int]:
+        """
+        Extract chapter number from a title.
+
+        Args:
+            title: Chapter title
+
+        Returns:
+            Chapter number if found, None otherwise
+        """
+        import re
+
+        if not title:
+            return None
+
+        # Patterns to extract chapter numbers
+        patterns = [
+            r"^chapter\s+(\d+)",  # "Chapter 1981"
+            r"^ch\.?\s*(\d+)",  # "Ch. 1981" or "Ch 1981"
+            r"^episode\s+(\d+)",  # "Episode 1981"
+            r"^part\s+(\d+)",  # "Part 1981"
+            r"^(\d+)\.",  # "1981."
+            r"^volume\s+(\d+)",  # "Volume 1981"
+            r"^book\s+(\d+)",  # "Book 1981"
+            r"chapter\s+(\d+)",  # "Something Chapter 1981"
+        ]
+
+        title_lower = title.lower().strip()
+
+        for pattern in patterns:
+            match = re.search(pattern, title_lower)
+            if match:
+                try:
+                    return int(match.group(1))
+                except (ValueError, IndexError):
+                    continue
+
+        return None
+
+    def _remove_redundant_titles_from_content(
+        self, content: str, titles_to_remove: list
+    ) -> str:
+        """
+        Remove redundant titles from chapter content.
+
+        Args:
+            content: Chapter content
+            titles_to_remove: List of titles to remove
+
+        Returns:
+            Cleaned content with redundant titles removed
+        """
+        if not titles_to_remove:
+            return content
+
+        import re
+
+        lines = content.split("\n")
+        cleaned_lines = []
+
+        for line in lines:
+            line_stripped = line.strip()
+
+            # Check if this line contains a redundant title
+            should_remove = False
+            for title in titles_to_remove:
+                # Check for exact match or H2 heading format
+                if (
+                    line_stripped == title
+                    or line_stripped == f"## {title}"
+                    or line_stripped.startswith(f"## {title}")
+                ):
+                    should_remove = True
+                    break
+
+            if not should_remove:
+                cleaned_lines.append(line)
+
+        return "\n".join(cleaned_lines)
 
     def _is_unicode_advertisement(self, text: str) -> bool:
         """
