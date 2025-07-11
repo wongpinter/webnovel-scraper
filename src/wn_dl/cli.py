@@ -2351,14 +2351,26 @@ def regenerate_novel(
 
         elif regenerate_all:
             # All novels
+            if not silent:
+                console.print("[cyan]🔍 Discovering novels in directory...[/cyan]")
+
             all_novels = discovery_service.discover_novels()
+
+            if not silent:
+                console.print(
+                    f"[cyan]📚 Found {len(all_novels)} novels, checking for markdown files...[/cyan]"
+                )
+
             novels_to_process = []
+            skipped_count = 0
+
             for novel in all_novels:
                 # Skip novels without valid markdown files
                 if not novel.markdown_file or not novel.markdown_file.exists():
+                    skipped_count += 1
                     if not silent:
                         console.print(
-                            f"[yellow]Skipping '{novel.title}': No markdown file found[/yellow]"
+                            f"[yellow]⏭️ Skipping '{novel.title}': No markdown file found[/yellow]"
                         )
                     continue
                 novels_to_process.append(
@@ -2369,16 +2381,37 @@ def regenerate_novel(
                     }
                 )
 
+            if not silent:
+                console.print(
+                    f"[green]✅ Ready to process {len(novels_to_process)} novels[/green]"
+                )
+                if skipped_count > 0:
+                    console.print(
+                        f"[yellow]⚠️ Skipped {skipped_count} novels without markdown files[/yellow]"
+                    )
+
         elif missing_epub:
             # Only novels without EPUB
+            if not silent:
+                console.print("[cyan]🔍 Finding novels without EPUB files...[/cyan]")
+
             novels_without_epub = discovery_service.get_novels_without_epub()
+
+            if not silent:
+                console.print(
+                    f"[cyan]📚 Found {len(novels_without_epub)} novels without EPUB, checking for markdown files...[/cyan]"
+                )
+
             novels_to_process = []
+            skipped_count = 0
+
             for novel in novels_without_epub:
                 # Skip novels without valid markdown files
                 if not novel.markdown_file or not novel.markdown_file.exists():
+                    skipped_count += 1
                     if not silent:
                         console.print(
-                            f"[yellow]Skipping '{novel.title}': No markdown file found[/yellow]"
+                            f"[yellow]⏭️ Skipping '{novel.title}': No markdown file found[/yellow]"
                         )
                     continue
                 novels_to_process.append(
@@ -2388,6 +2421,15 @@ def regenerate_novel(
                         "title": novel.title,
                     }
                 )
+
+            if not silent:
+                console.print(
+                    f"[green]✅ Ready to generate EPUBs for {len(novels_to_process)} novels[/green]"
+                )
+                if skipped_count > 0:
+                    console.print(
+                        f"[yellow]⚠️ Skipped {skipped_count} novels without markdown files[/yellow]"
+                    )
 
         if not novels_to_process:
             console.print("[yellow]No novels found to process[/yellow]")
@@ -2398,7 +2440,12 @@ def regenerate_novel(
         error_count = 0
 
         # Use progress bar for bulk operations
-        if len(novels_to_process) > 1 and not silent:
+        if len(novels_to_process) > 1:
+            if not silent:
+                console.print(
+                    f"\n[bold cyan]🚀 Starting EPUB regeneration for {len(novels_to_process)} novels...[/bold cyan]"
+                )
+
             with Progress(
                 SpinnerColumn(),
                 TextColumn("[progress.description]{task.description}"),
@@ -2406,12 +2453,16 @@ def regenerate_novel(
                 TaskProgressColumn(),
                 TextColumn("•"),
                 TimeElapsedColumn(),
+                TextColumn("•"),
+                TextColumn("[green]✅ {task.completed}[/green]"),
+                TextColumn("[red]❌ {task.fields[errors]}[/red]"),
                 console=console,
                 transient=False,
             ) as progress:
                 task = progress.add_task(
-                    f"Processing {len(novels_to_process)} novels...",
+                    f"Regenerating EPUBs...",
                     total=len(novels_to_process),
+                    errors=0,
                 )
 
                 for novel_data in novels_to_process:
@@ -2420,7 +2471,10 @@ def regenerate_novel(
                         if novel_data["input_file"]
                         else "Unknown"
                     )
-                    progress.update(task, description=f"Processing: {title}")
+
+                    # Truncate long titles for progress display
+                    display_title = title[:40] + "..." if len(title) > 40 else title
+                    progress.update(task, description=f"📖 {display_title}")
 
                     try:
                         # Call generate_epub directly to avoid ctx.invoke issues
@@ -2440,10 +2494,10 @@ def regenerate_novel(
                         if use_ebooklib:
                             config.setdefault("epub", {})["use_ebooklib"] = True
 
-                        # Create EPUB generator
+                        # Create EPUB generator (not silent for better feedback)
                         epub_generator = EPUBGenerator(
                             config,
-                            silent=True,  # Silent for bulk operations
+                            silent=silent,  # Use the user's silent preference
                         )
 
                         # Generate EPUB
@@ -2455,17 +2509,27 @@ def regenerate_novel(
 
                         if result:
                             success_count += 1
+                            if not silent:
+                                epub_path = Path(result)
+                                file_size_mb = epub_path.stat().st_size / (1024 * 1024)
+                                progress.console.print(
+                                    f"[green]✅ {title}: {epub_path.name} ({file_size_mb:.1f} MB)[/green]"
+                                )
                         else:
                             error_count += 1
-                            progress.console.print(
-                                f"[red]Error processing {title}: EPUB generation failed[/red]"
-                            )
+                            progress.update(task, errors=error_count)
+                            if not silent:
+                                progress.console.print(
+                                    f"[red]❌ {title}: EPUB generation failed[/red]"
+                                )
 
                     except Exception as e:
                         error_count += 1
-                        progress.console.print(
-                            f"[red]Error processing {title}: {e}[/red]"
-                        )
+                        progress.update(task, errors=error_count)
+                        if not silent:
+                            progress.console.print(
+                                f"[red]❌ {title}: {str(e)[:100]}{'...' if len(str(e)) > 100 else ''}[/red]"
+                            )
 
                     progress.advance(task)
         else:
@@ -2539,12 +2603,38 @@ def regenerate_novel(
 
         # Summary for bulk operations
         if len(novels_to_process) > 1 and not silent:
+            console.print(f"\n[bold cyan]📊 EPUB Regeneration Summary[/bold cyan]")
             console.print(
-                f"\n[green]✅ Successfully processed: {success_count}[/green]"
+                f"[green]✅ Successfully processed: {success_count}/{len(novels_to_process)}[/green]"
             )
             if error_count > 0:
-                console.print(f"[red]❌ Failed: {error_count}[/red]")
-            console.print(f"[blue]📚 Total: {len(novels_to_process)}[/blue]")
+                console.print(
+                    f"[red]❌ Failed: {error_count}/{len(novels_to_process)}[/red]"
+                )
+
+            success_rate = (
+                (success_count / len(novels_to_process)) * 100
+                if novels_to_process
+                else 0
+            )
+            if success_rate == 100:
+                console.print(
+                    f"[bold green]🎉 All novels processed successfully! (100%)[/bold green]"
+                )
+            elif success_rate >= 80:
+                console.print(
+                    f"[green]✨ Most novels processed successfully ({success_rate:.1f}%)[/green]"
+                )
+            elif success_rate >= 50:
+                console.print(
+                    f"[yellow]⚠️ Some issues encountered ({success_rate:.1f}% success rate)[/yellow]"
+                )
+            else:
+                console.print(
+                    f"[red]💥 Many errors encountered ({success_rate:.1f}% success rate)[/red]"
+                )
+        elif len(novels_to_process) == 1 and success_count == 1 and not silent:
+            console.print(f"[bold green]🎉 EPUB regenerated successfully![/bold green]")
 
     except Exception as e:
         if not silent:
