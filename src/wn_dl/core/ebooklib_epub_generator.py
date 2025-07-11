@@ -55,6 +55,9 @@ class EbookLibEPUBGenerator:
         self.compression = self.epub_config.get("ebooklib_compression", True)
         self.validation = self.epub_config.get("ebooklib_validation", True)
 
+        # Flag to prevent duplicate success messages
+        self._success_printed = False
+
         if not self.silent:
             logger.debug(
                 f"EbookLibEPUBGenerator initialized with chapter_level: {self.chapter_level}, include_toc: {self.include_toc}"
@@ -177,15 +180,8 @@ class EbookLibEPUBGenerator:
                     metadata,
                 )
 
-                if result:
-                    # Show success message
-                    epub_path = Path(result)
-                    file_size = epub_path.stat().st_size
-                    file_size_mb = file_size / 1024 / 1024
-                    print(
-                        f"✅ EPUB generated successfully: {epub_path.name} ({file_size_mb:.1f} MB)"
-                    )
-
+                # Don't print success message here - let the CLI handle it
+                # to avoid duplicate messages
                 return result
 
             finally:

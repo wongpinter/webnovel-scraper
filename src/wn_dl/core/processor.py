@@ -283,17 +283,18 @@ class NovelProcessor:
                 if self.db_service:
                     try:
                         self.db_service.mark_scraping_completed(metadata.source_url)
-                        # Update file paths
-                        markdown_path = (
-                            str(novel_dir / f"{metadata.title}.md")
-                            if "markdown" in generated_files
-                            else None
-                        )
-                        epub_path = (
-                            str(novel_dir / f"{metadata.title}.epub")
-                            if "epub" in generated_files
-                            else None
-                        )
+                        # Update file paths using actual generated file paths
+                        markdown_path = None
+                        epub_path = None
+
+                        # Extract actual file paths from generated_files list
+                        for file_path in generated_files:
+                            file_path_obj = Path(file_path)
+                            if file_path_obj.suffix == ".md":
+                                markdown_path = file_path
+                            elif file_path_obj.suffix == ".epub":
+                                epub_path = file_path
+
                         self.db_service.update_file_paths(
                             metadata.source_url,
                             markdown_path=markdown_path,
@@ -408,6 +409,19 @@ class NovelProcessor:
                         "error": f"Failed to create directory: {novel_dir}",
                     }
 
+                # Step 4.5: Save/update novel in database
+                if self.db_service:
+                    try:
+                        novel_record = self.db_service.create_or_update_novel(
+                            metadata, str(novel_dir)
+                        )
+                        self.db_service.mark_scraping_started(metadata.source_url)
+                        logger.info(
+                            f"Novel record created/updated in database: {metadata.title}"
+                        )
+                    except Exception as e:
+                        logger.warning(f"Failed to save novel to database: {e}")
+
                 # Step 5: Download cover image
                 cover_path = None
                 if self.config.get("images", {}).get("download_covers", True):
@@ -463,6 +477,36 @@ class NovelProcessor:
                 self.progress.generated_files = generated_files
                 self.progress.complete_scraping()
                 self._notify_progress()
+
+                # Update database with completion status
+                if self.db_service:
+                    try:
+                        self.db_service.mark_scraping_completed(metadata.source_url)
+                        # Update file paths using actual generated file paths
+                        markdown_path = None
+                        epub_path = None
+
+                        # Extract actual file paths from generated_files list
+                        for file_path in generated_files:
+                            file_path_obj = Path(file_path)
+                            if file_path_obj.suffix == ".md":
+                                markdown_path = file_path
+                            elif file_path_obj.suffix == ".epub":
+                                epub_path = file_path
+
+                        self.db_service.update_file_paths(
+                            metadata.source_url,
+                            markdown_path=markdown_path,
+                            epub_path=epub_path,
+                            cover_path=cover_path,
+                        )
+                        logger.info(
+                            "Database updated with completion status and file paths"
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            f"Failed to update database with completion status: {e}"
+                        )
 
                 # Calculate statistics
                 stats = self.markdown_generator.generate_statistics(chapters)
@@ -1030,7 +1074,27 @@ class NovelProcessor:
                 if self.db_service:
                     try:
                         self.db_service.mark_scraping_completed(self.progress.novel_url)
-                        logger.info("Updated database with completion status")
+
+                        # Update file paths using actual generated file paths
+                        markdown_path = None
+                        epub_path = None
+
+                        # Extract actual file paths from generated_files list
+                        for file_path in generated_files:
+                            file_path_obj = Path(file_path)
+                            if file_path_obj.suffix == ".md":
+                                markdown_path = file_path
+                            elif file_path_obj.suffix == ".epub":
+                                epub_path = file_path
+
+                        self.db_service.update_file_paths(
+                            self.progress.novel_url,
+                            markdown_path=markdown_path,
+                            epub_path=epub_path,
+                        )
+                        logger.info(
+                            "Updated database with completion status and file paths"
+                        )
                     except Exception as e:
                         logger.warning(f"Failed to update database: {e}")
 

@@ -986,14 +986,14 @@ def generate_epub(
             # result is already a full path from the generator
             epub_path = Path(result) if isinstance(result, str) else result
             if not quiet and not silent:
+                # Format file size in MB for consistency
+                file_size_bytes = epub_path.stat().st_size if epub_path.exists() else 0
+                file_size_mb = file_size_bytes / (1024 * 1024)
+
                 console.print(
-                    f"[green]✅ EPUB generated successfully:[/green] {epub_path}"
+                    f"[green]✅ EPUB generated successfully:[/green] {epub_path.name} ({file_size_mb:.1f} MB)"
                 )
-                if epub_path.exists():
-                    console.print(
-                        f"[green]File size:[/green] {epub_path.stat().st_size:,} bytes"
-                    )
-                else:
+                if not epub_path.exists():
                     console.print(
                         "[yellow]Warning: EPUB file path may be incorrect[/yellow]"
                     )
@@ -2335,6 +2335,12 @@ def regenerate_novel(
                 console.print("Use 'wn-dl novels list' to see available novels")
                 sys.exit(1)
 
+            # Check if markdown file exists
+            if not novel_info.markdown_file or not novel_info.markdown_file.exists():
+                console.print(f"[red]Markdown file not found for novel '{name}'[/red]")
+                console.print(f"Expected location: {novel_info.markdown_file}")
+                sys.exit(1)
+
             novels_to_process = [
                 {
                     "input_file": novel_info.markdown_file,
@@ -2346,26 +2352,42 @@ def regenerate_novel(
         elif regenerate_all:
             # All novels
             all_novels = discovery_service.discover_novels()
-            novels_to_process = [
-                {
-                    "input_file": novel.markdown_file,
-                    "output_dir": output or novel.directory,
-                    "title": novel.title,
-                }
-                for novel in all_novels
-            ]
+            novels_to_process = []
+            for novel in all_novels:
+                # Skip novels without valid markdown files
+                if not novel.markdown_file or not novel.markdown_file.exists():
+                    if not silent:
+                        console.print(
+                            f"[yellow]Skipping '{novel.title}': No markdown file found[/yellow]"
+                        )
+                    continue
+                novels_to_process.append(
+                    {
+                        "input_file": novel.markdown_file,
+                        "output_dir": output or novel.directory,
+                        "title": novel.title,
+                    }
+                )
 
         elif missing_epub:
             # Only novels without EPUB
             novels_without_epub = discovery_service.get_novels_without_epub()
-            novels_to_process = [
-                {
-                    "input_file": novel.markdown_file,
-                    "output_dir": output or novel.directory,
-                    "title": novel.title,
-                }
-                for novel in novels_without_epub
-            ]
+            novels_to_process = []
+            for novel in novels_without_epub:
+                # Skip novels without valid markdown files
+                if not novel.markdown_file or not novel.markdown_file.exists():
+                    if not silent:
+                        console.print(
+                            f"[yellow]Skipping '{novel.title}': No markdown file found[/yellow]"
+                        )
+                    continue
+                novels_to_process.append(
+                    {
+                        "input_file": novel.markdown_file,
+                        "output_dir": output or novel.directory,
+                        "title": novel.title,
+                    }
+                )
 
         if not novels_to_process:
             console.print("[yellow]No novels found to process[/yellow]")
@@ -2393,28 +2415,48 @@ def regenerate_novel(
                 )
 
                 for novel_data in novels_to_process:
-                    title = novel_data.get("title", novel_data["input_file"].stem)
+                    title = novel_data.get("title") or (
+                        novel_data["input_file"].stem
+                        if novel_data["input_file"]
+                        else "Unknown"
+                    )
                     progress.update(task, description=f"Processing: {title}")
 
                     try:
-                        # Use Click's invoke mechanism to call generate_epub properly
-                        ctx.invoke(
-                            generate_epub,
-                            input_file=novel_data["input_file"],
-                            output_dir=novel_data["output_dir"],
-                            title=None,
-                            author=None,
-                            description=None,
-                            cover=None,
-                            css=None,
-                            no_toc=False,
-                            check_duplicates=False,
-                            use_ebooklib=use_ebooklib,
-                            no_fallback=False,
-                            silent=True,  # Always silent for bulk operations with progress bar
-                            font=font,
+                        # Call generate_epub directly to avoid ctx.invoke issues
+                        from wn_dl.core.config_manager import ConfigManager
+                        from wn_dl.core.epub_generator import EPUBGenerator
+
+                        # Get user preferences for configuration
+                        user_preferences = ctx.obj.get("user_preferences")
+                        config_manager = ConfigManager()
+                        config = config_manager.load_config()
+
+                        # Apply font preference if specified
+                        if font:
+                            config.setdefault("epub", {})["font"] = font
+
+                        # Create EPUB generator
+                        epub_generator = EPUBGenerator(
+                            config,
+                            force_ebooklib=use_ebooklib,
+                            silent=True,  # Silent for bulk operations
                         )
-                        success_count += 1
+
+                        # Generate EPUB
+                        result = epub_generator.generate_epub(
+                            str(novel_data["input_file"]),
+                            novel_data["output_dir"],
+                            novel_data.get("title", novel_data["input_file"].stem),
+                        )
+
+                        if result:
+                            success_count += 1
+                        else:
+                            error_count += 1
+                            progress.console.print(
+                                f"[red]Error processing {title}: EPUB generation failed[/red]"
+                            )
 
                     except Exception as e:
                         error_count += 1
@@ -2428,33 +2470,66 @@ def regenerate_novel(
             for novel_data in novels_to_process:
                 try:
                     if not silent:
-                        console.print(
-                            f"[blue]Regenerating EPUB for: {novel_data['input_file'].stem}[/blue]"
+                        title = novel_data.get("title") or (
+                            novel_data["input_file"].stem
+                            if novel_data["input_file"]
+                            else "Unknown"
                         )
+                        console.print(f"[blue]Regenerating EPUB for: {title}[/blue]")
 
-                    # Use Click's invoke mechanism to call generate_epub properly
-                    ctx.invoke(
-                        generate_epub,
-                        input_file=novel_data["input_file"],
-                        output_dir=novel_data["output_dir"],
-                        title=None,
-                        author=None,
-                        description=None,
-                        cover=None,
-                        css=None,
-                        no_toc=False,
-                        check_duplicates=False,
-                        use_ebooklib=use_ebooklib,
-                        no_fallback=False,
-                        silent=silent,
-                        font=font,
+                    # Call generate_epub directly to avoid ctx.invoke issues
+                    from wn_dl.core.config_manager import ConfigManager
+                    from wn_dl.core.epub_generator import EPUBGenerator
+
+                    # Get user preferences for configuration
+                    user_preferences = ctx.obj.get("user_preferences")
+                    config_manager = ConfigManager()
+                    config = config_manager.load_config()
+
+                    # Apply font preference if specified
+                    if font:
+                        config.setdefault("epub", {})["font"] = font
+
+                    # Create EPUB generator
+                    epub_generator = EPUBGenerator(
+                        config, force_ebooklib=use_ebooklib, silent=silent
                     )
-                    success_count += 1
+
+                    # Generate EPUB
+                    result = epub_generator.generate_epub(
+                        str(novel_data["input_file"]),
+                        novel_data["output_dir"],
+                        novel_data.get("title", novel_data["input_file"].stem),
+                    )
+
+                    if result:
+                        success_count += 1
+                        if not silent:
+                            epub_path = Path(result)
+                            file_size_mb = epub_path.stat().st_size / (1024 * 1024)
+                            console.print(
+                                f"[green]✅ EPUB regenerated successfully:[/green] {epub_path.name} ({file_size_mb:.1f} MB)"
+                            )
+                    else:
+                        error_count += 1
+                        if not silent:
+                            title = novel_data.get("title") or (
+                                novel_data["input_file"].stem
+                                if novel_data["input_file"]
+                                else "Unknown"
+                            )
+                            console.print(
+                                f"[red]Error processing {title}: EPUB generation failed[/red]"
+                            )
 
                 except Exception as e:
                     error_count += 1
                     if not silent:
-                        title = novel_data.get("title", novel_data["input_file"].stem)
+                        title = novel_data.get("title") or (
+                            novel_data["input_file"].stem
+                            if novel_data["input_file"]
+                            else "Unknown"
+                        )
                         console.print(f"[red]Error processing {title}: {e}[/red]")
 
         # Summary for bulk operations

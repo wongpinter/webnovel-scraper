@@ -488,6 +488,10 @@ class NovelDiscoveryService:
                         if md_files:
                             markdown_file = md_files[0]
 
+            # If no markdown file found, skip this record
+            if not markdown_file:
+                return None
+
             # Check for EPUB file
             epub_file = None
             if record.epub_file_path:

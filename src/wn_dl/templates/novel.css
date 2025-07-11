@@ -223,8 +223,8 @@ h3 {
     font-family: "Georgia", "Times New Roman", serif;
     text-align: center;
     font-weight: bold;
-    /* Default color for light mode - darker for better visual distinction */
-    color: #1a1a1a;
+    /* Strong black color for maximum contrast and readability */
+    color: #000000 !important;
     /* Ensure headings do not break from the content that follows them.
        This group of properties provides the best compatibility across modern
        e-readers that use different layout engines (e.g., multi-column) */
@@ -236,8 +236,8 @@ h3 {
     break-inside: avoid;
     /* Headings should not be hyphenated */
     hyphens: none;
-    /* Add subtle text shadow for better visual impact in light mode */
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+    /* Add subtle text shadow for better visual impact and readability */
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
     /* Better letter spacing for titles */
     letter-spacing: 0.02em;
 }
@@ -468,24 +468,25 @@ li {
 7. DARK MODE SUPPORT
    - Provides proper color schemes for dark mode e-readers
    - Ensures titles are visible in both light and dark themes
+   - Supports multiple dark mode detection methods for maximum compatibility
 ================================================================================
 */
 
-/* Dark mode styles using prefers-color-scheme media query */
+/* Primary dark mode styles using prefers-color-scheme media query */
 @media (prefers-color-scheme: dark) {
     h1,
     h2,
     h3 {
-        /* Light color for dark mode - ensures visibility */
-        color: #e8e8e8 !important;
-        /* Adjust text shadow for dark mode - lighter shadow */
-        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.1) !important;
+        /* Bright white color for dark mode - maximum contrast */
+        color: #ffffff !important;
+        /* Adjust text shadow for dark mode - subtle white glow */
+        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.2) !important;
     }
 
     .title-page h1 {
-        /* Ensure title page heading is also visible in dark mode */
-        color: #f0f0f0 !important;
-        text-shadow: 0 2px 4px rgba(255, 255, 255, 0.1) !important;
+        /* Ensure title page heading is also bright in dark mode */
+        color: #ffffff !important;
+        text-shadow: 0 2px 4px rgba(255, 255, 255, 0.2) !important;
     }
 
     /* Adjust other elements for dark mode if needed */
@@ -507,18 +508,33 @@ li {
     }
 }
 
+/* Color inversion detection - for e-readers that invert colors */
+@media (inverted-colors: inverted) {
+    h1,
+    h2,
+    h3 {
+        color: #ffffff !important;
+        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.2) !important;
+    }
+
+    .title-page h1 {
+        color: #ffffff !important;
+        text-shadow: 0 2px 4px rgba(255, 255, 255, 0.2) !important;
+    }
+}
+
 /* Alternative dark mode detection for e-readers that don't support prefers-color-scheme */
 @media screen and (background-color: dark) {
     h1,
     h2,
     h3 {
-        color: #e8e8e8 !important;
-        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.1) !important;
+        color: #ffffff !important;
+        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.2) !important;
     }
 
     .title-page h1 {
-        color: #f0f0f0 !important;
-        text-shadow: 0 2px 4px rgba(255, 255, 255, 0.1) !important;
+        color: #ffffff !important;
+        text-shadow: 0 2px 4px rgba(255, 255, 255, 0.2) !important;
     }
 }
 
@@ -528,14 +544,116 @@ li {
         h1,
         h2,
         h3 {
-            color: #e8e8e8 !important;
-            text-shadow: 0 1px 2px rgba(255, 255, 255, 0.1) !important;
+            color: #ffffff !important;
+            text-shadow: 0 1px 2px rgba(255, 255, 255, 0.2) !important;
         }
 
         .title-page h1 {
-            color: #f0f0f0 !important;
-            text-shadow: 0 2px 4px rgba(255, 255, 255, 0.1) !important;
+            color: #ffffff !important;
+            text-shadow: 0 2px 4px rgba(255, 255, 255, 0.2) !important;
         }
+    }
+}
+
+/* Universal contrast enhancement using CSS custom properties */
+/* This creates a robust fallback system for maximum e-reader compatibility */
+:root {
+    --heading-color-light: #000000;
+    --heading-color-dark: #ffffff;
+    --heading-shadow-light: 0 1px 2px rgba(0, 0, 0, 0.2);
+    --heading-shadow-dark: 0 1px 2px rgba(255, 255, 255, 0.2);
+}
+
+/* Enhanced heading styles with multiple contrast methods */
+h1,
+h2,
+h3 {
+    /* Multiple color declarations for maximum compatibility */
+    color: var(--heading-color-light) !important;
+    color: #000000 !important;
+    text-shadow: var(--heading-shadow-light) !important;
+
+    /* Add text stroke for additional contrast (WebKit browsers) */
+    -webkit-text-stroke: 0.5px #000000;
+
+    /* Ensure high contrast in all scenarios */
+    font-weight: 900 !important;
+
+    /* Add a subtle border for additional definition */
+    border: 1px solid transparent;
+    border-radius: 0.2em;
+    padding: 0.1em 0.3em;
+}
+
+/* High contrast mode detection */
+@media (prefers-contrast: high) {
+    h1,
+    h2,
+    h3 {
+        color: #000000 !important;
+        background-color: #ffffff !important;
+        padding: 0.2em 0.5em !important;
+        border-radius: 0.2em !important;
+        text-shadow: none !important;
+        border: 2px solid #000000 !important;
+    }
+
+    .title-page h1 {
+        color: #000000 !important;
+        background-color: #ffffff !important;
+        padding: 0.3em 0.6em !important;
+        border-radius: 0.3em !important;
+        text-shadow: none !important;
+        border: 2px solid #000000 !important;
+    }
+}
+
+/* Class-based dark mode support - works regardless of media query support */
+/* E-readers can add these classes to enable dark mode */
+.dark-mode h1,
+.dark-mode h2,
+.dark-mode h3,
+.night-mode h1,
+.night-mode h2,
+.night-mode h3,
+.inverted h1,
+.inverted h2,
+.inverted h3 {
+    color: #ffffff !important;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.2) !important;
+    -webkit-text-stroke: 0.5px #ffffff;
+}
+
+.dark-mode .title-page h1,
+.night-mode .title-page h1,
+.inverted .title-page h1 {
+    color: #ffffff !important;
+    text-shadow: 0 2px 4px rgba(255, 255, 255, 0.2) !important;
+    -webkit-text-stroke: 0.5px #ffffff;
+}
+
+/* Force high contrast for problematic e-readers */
+/* This creates a background box to ensure visibility */
+@media screen and (max-device-width: 1024px) {
+    h1,
+    h2,
+    h3 {
+        background-color: rgba(255, 255, 255, 0.9) !important;
+        color: #000000 !important;
+        padding: 0.3em 0.6em !important;
+        border-radius: 0.3em !important;
+        border: 1px solid #000000 !important;
+        margin: 1em auto !important;
+        display: inline-block !important;
+        width: auto !important;
+        text-shadow: none !important;
+    }
+
+    .title-page h1 {
+        background-color: rgba(255, 255, 255, 0.95) !important;
+        color: #000000 !important;
+        padding: 0.4em 0.8em !important;
+        border: 2px solid #000000 !important;
     }
 }
 
