@@ -9,7 +9,7 @@ import asyncio
 import logging
 import re
 from typing import Dict, List, Optional
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 from markdownify import markdownify as md
@@ -898,6 +898,14 @@ class NovelFullScraper(BaseNovelScraper):
                     if data_page:
                         # data-page is 0-based, so add 1 for total pages
                         return int(data_page) + 1
+
+                    # Without data-page, the "Last" link's href has the
+                    # 1-based page number (e.g. "novel.html?page=147")
+                    page_param = parse_qs(
+                        urlparse(last_element.get("href", "")).query
+                    ).get("page")
+                    if page_param:
+                        return int(page_param[0])
 
             # Fallback: look for pagination links and find the highest page number
             pagination_selector = self.config.get("selectors", {}).get(

@@ -6,6 +6,7 @@ This module provides the base class that all provider-specific scrapers must inh
 
 import asyncio
 import logging
+import re
 from abc import ABC, abstractmethod
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -698,23 +699,25 @@ class BaseNovelScraper(ABC):
         if not url:
             return False
 
-        # Check for common error indicators in URLs
-        error_indicators = [
+        # Error pages are identified by the final path segment (e.g. "/404.html").
+        # Matching substrings would also reject real chapters such as
+        # "chapter-404.html" or "chapter-12-missing.html".
+        error_pages = {
             "404",
             "error",
             "not-found",
+            "page-not-found",
             "access-denied",
             "forbidden",
             "unavailable",
             "missing",
             "invalid",
-        ]
+        }
 
-        url_lower = url.lower()
-        for indicator in error_indicators:
-            if indicator in url_lower:
-                logger.debug(f"Filtering out error page URL: {url}")
-                return False
+        last_segment = urlparse(url).path.rstrip("/").rsplit("/", 1)[-1].lower()
+        if re.sub(r"\.(html?|php|aspx?)$", "", last_segment) in error_pages:
+            logger.debug(f"Filtering out error page URL: {url}")
+            return False
 
         return True
 
