@@ -15,6 +15,7 @@ from ..config import get_config, get_provider_config
 from ..providers import get_scraper_for_url
 from ..utils import create_safe_directory
 from .base_scraper import BaseNovelScraper
+from .chapter_range import range_label, select_chapter_range
 from .epub_generator import EPUBGenerator
 from .image_processor import ImageProcessor
 from .markdown_generator import MarkdownGenerator
@@ -75,6 +76,8 @@ class NovelProcessor:
         progress_callback: Optional[Callable[[ScrapingProgress], None]] = None,
         save_individual_chapters: bool = True,
         resume_existing: bool = True,
+        start_chapter: Optional[int] = None,
+        end_chapter: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Process a novel with enhanced chapter-by-chapter processing.
@@ -86,6 +89,8 @@ class NovelProcessor:
             progress_callback: Optional callback for progress updates
             save_individual_chapters: Save each chapter as individual file
             resume_existing: Skip chapters that already exist
+            start_chapter: First chapter number to download (None for the first)
+            end_chapter: Last chapter number to download (None for the last)
 
         Returns:
             Dictionary with processing results
@@ -103,6 +108,11 @@ class NovelProcessor:
             self.add_progress_callback(progress_callback)
 
         output_path = Path(output_dir)
+
+        # A partial download must not replace the full novel's database record
+        is_range = start_chapter is not None or end_chapter is not None
+        db_service = None if is_range else self.db_service
+        range_warnings: List[str] = []
 
         try:
             # Step 1: Get scraper for URL
@@ -127,8 +137,18 @@ class NovelProcessor:
                 if not chapter_list:
                     return {"success": False, "error": "No chapters found"}
 
+                if is_range:
+                    chapter_list, range_warnings = select_chapter_range(
+                        chapter_list, start_chapter, end_chapter
+                    )
+                    logger.info(f"Selected {len(chapter_list)} chapters in range")
+
                 # Step 4: Create novel-specific output directory
-                novel_dir = output_path / self._sanitize_filename(metadata.title)
+                # Ranges get their own directory so earlier downloads are kept
+                dir_name = self._sanitize_filename(metadata.title)
+                if is_range:
+                    dir_name += f"_{range_label(start_chapter, end_chapter)}"
+                novel_dir = output_path / dir_name
                 if not create_safe_directory(novel_dir):
                     return {
                         "success": False,
@@ -136,12 +156,12 @@ class NovelProcessor:
                     }
 
                 # Step 4.5: Save/update novel in database
-                if self.db_service:
+                if db_service:
                     try:
-                        novel_record = self.db_service.create_or_update_novel(
+                        novel_record = db_service.create_or_update_novel(
                             metadata, str(novel_dir)
                         )
-                        self.db_service.mark_scraping_started(metadata.source_url)
+                        db_service.mark_scraping_started(metadata.source_url)
                         logger.info(
                             f"Novel record created/updated in database: {metadata.title}"
                         )
@@ -167,8 +187,9 @@ class NovelProcessor:
                 )
                 self.progress.completed_chapters = len(existing_chapters)
 
-                # Store novel URL for database updates
-                self._current_novel_url = novel_url
+                # Store novel URL for database updates and resume files. Resume
+                # does not know about ranges, so don't store it for a range.
+                self._current_novel_url = None if is_range else novel_url
                 self.progress.start_scraping()
                 self._notify_progress()
 
@@ -277,12 +298,13 @@ class NovelProcessor:
                     "cover_image": cover_path,
                     "enhanced_processing": True,
                     "individual_chapters": save_individual_chapters,
+                    "warnings": range_warnings,
                 }
 
                 # Update database with completion status
-                if self.db_service:
+                if db_service:
                     try:
-                        self.db_service.mark_scraping_completed(metadata.source_url)
+                        db_service.mark_scraping_completed(metadata.source_url)
                         # Update file paths using actual generated file paths
                         markdown_path = None
                         epub_path = None
@@ -295,7 +317,7 @@ class NovelProcessor:
                             elif file_path_obj.suffix == ".epub":
                                 epub_path = file_path
 
-                        self.db_service.update_file_paths(
+                        db_service.update_file_paths(
                             metadata.source_url,
                             markdown_path=markdown_path,
                             epub_path=epub_path,
@@ -321,9 +343,9 @@ class NovelProcessor:
                 self._notify_progress()
 
             # Update database with failure status
-            if self.db_service and "metadata" in locals():
+            if db_service and "metadata" in locals():
                 try:
-                    self.db_service.mark_scraping_failed(metadata.source_url, str(e))
+                    db_service.mark_scraping_failed(metadata.source_url, str(e))
                     logger.info("Database updated with failure status")
                 except Exception as db_error:
                     logger.warning(
@@ -732,7 +754,7 @@ class NovelProcessor:
                             )
 
                             # Update database progress
-                            if self.db_service and hasattr(self, "_current_novel_url"):
+                            if self.db_service and getattr(self, "_current_novel_url", None):
                                 try:
                                     self.db_service.update_novel_by_url(
                                         self._current_novel_url,
@@ -782,7 +804,7 @@ class NovelProcessor:
             await asyncio.gather(*tasks, return_exceptions=True)
 
             # Save progress after each chunk
-            if self.progress and hasattr(self, "_current_novel_url"):
+            if self.progress and getattr(self, "_current_novel_url", None):
                 progress_file = (
                     novel_dir
                     / f".progress_{self._sanitize_filename(self._current_novel_url)}.json"

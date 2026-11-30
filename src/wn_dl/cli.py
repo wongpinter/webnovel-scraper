@@ -183,6 +183,23 @@ def cli(ctx, with_info: bool, config: Optional[str]):
     help="Font family to use for EPUB generation (use 'wn-dl list-fonts' to see available fonts)",
     default=None,
 )
+@click.option(
+    "--start-chapter",
+    type=click.IntRange(min=1),
+    help="First chapter number to download",
+    default=None,
+)
+@click.option(
+    "--end-chapter",
+    type=click.IntRange(min=1),
+    help="Last chapter number to download",
+    default=None,
+)
+@click.option(
+    "--ask-range",
+    is_flag=True,
+    help="Prompt for the start and end chapter numbers",
+)
 @click.pass_context
 def scrape(
     ctx,
@@ -195,6 +212,9 @@ def scrape(
     rate_limit: Optional[float],
     no_cover: bool,
     font: Optional[str],
+    start_chapter: Optional[int],
+    end_chapter: Optional[int],
+    ask_range: bool,
 ) -> None:
     """Scrape a novel from the given URL or multiple novels from a file."""
     # Validate input parameters
@@ -210,6 +230,18 @@ def scrape(
         )
         sys.exit(1)
 
+    # Only prompt when asked to, so scripts and batch runs never block
+    if ask_range:
+        if start_chapter is None:
+            start_chapter = _prompt_chapter("Start chapter (Enter for the first)")
+        if end_chapter is None:
+            end_chapter = _prompt_chapter("End chapter (Enter for the last)")
+
+    if start_chapter and end_chapter and end_chapter < start_chapter:
+        raise click.UsageError(
+            f"End chapter {end_chapter} is before start chapter {start_chapter}"
+        )
+
     if files:
         # Process multiple URLs from file
         asyncio.run(
@@ -223,6 +255,8 @@ def scrape(
                 rate_limit,
                 no_cover,
                 font,
+                start_chapter,
+                end_chapter,
             )
         )
     else:
@@ -238,8 +272,21 @@ def scrape(
                 rate_limit,
                 no_cover,
                 font,
+                start_chapter,
+                end_chapter,
             )
         )
+
+
+def _prompt_chapter(text: str) -> Optional[int]:
+    """Prompt for a chapter number; a blank answer means no limit."""
+
+    def parse(value: str) -> Optional[int]:
+        if not value.strip():
+            return None
+        return click.IntRange(min=1).convert(value.strip(), None, None)
+
+    return click.prompt(text, default="", show_default=False, value_proc=parse)
 
 
 async def _scrape_multiple_async(
@@ -252,6 +299,8 @@ async def _scrape_multiple_async(
     rate_limit: Optional[float],
     no_cover: bool,
     font: Optional[str],
+    start_chapter: Optional[int] = None,
+    end_chapter: Optional[int] = None,
 ) -> None:
     """Async implementation of scrape command for multiple URLs from file."""
     verbose = ctx.obj.get("verbose", False)
@@ -303,6 +352,8 @@ async def _scrape_multiple_async(
                     rate_limit,
                     no_cover,
                     font,
+                    start_chapter,
+                    end_chapter,
                 )
                 successful_novels += 1
 
@@ -361,6 +412,8 @@ async def _scrape_async(
     rate_limit: Optional[float],
     no_cover: bool,
     font: Optional[str],
+    start_chapter: Optional[int] = None,
+    end_chapter: Optional[int] = None,
 ) -> None:
     """Async implementation of scrape command."""
     verbose = ctx.obj.get("verbose", False)
@@ -516,6 +569,8 @@ async def _scrape_async(
                 progress_callback=progress_callback,
                 save_individual_chapters=False,  # Disable individual chapters to prevent duplication
                 resume_existing=False,  # Disable resume to ensure clean scraping
+                start_chapter=start_chapter,
+                end_chapter=end_chapter,
             )
         finally:
             # Ensure progress display is properly stopped
@@ -570,6 +625,15 @@ async def _scrape_async(
                         border_style="blue",
                     )
                     console.print(stats_panel)
+
+            # Shown in both modes: the output may be incomplete or unexpected
+            for warning in result.get("warnings", []):
+                console.print(f"[yellow]Warning: {warning}[/yellow]")
+            if result.get("failed_chapters"):
+                console.print(
+                    f"[yellow]Warning: {result['failed_chapters']} chapter(s) "
+                    "failed to download and are missing from the output[/yellow]"
+                )
         else:
             console.print(f"[red]❌ Scraping failed: {result['error']}[/red]")
             sys.exit(1)

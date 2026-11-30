@@ -41,6 +41,12 @@ pip install wn-dl
 # Download a novel (uses EbookLib by default for scraping)
 wn-dl scrape -u https://example.com/novel-url
 
+# Download only a range of chapters (either limit can be used on its own)
+wn-dl scrape -u https://example.com/novel-url --start-chapter 351 --end-chapter 500
+
+# Or be asked for the range
+wn-dl scrape -u https://example.com/novel-url --ask-range
+
 # Generate EPUB from existing markdown (uses Pandoc by default)
 wn-dl generate-epub --input novel.md
 
@@ -58,6 +64,8 @@ wn-dl novels sync    # Sync with filesystem
 wn-dl novels stats   # Show statistics
 wn-dl novels backup  # Create backup
 ```
+
+Chapter ranges match the chapter numbers reported by the site, not list positions. Output goes to a separate folder (for example `Novel_Title_ch351-500`), so downloads of other ranges are not overwritten. Range downloads are not recorded in the novel database. With `--files`, the same range applies to every novel.
 
 ### 🎨 Font Selection & User Configuration
 
